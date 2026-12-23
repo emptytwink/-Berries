@@ -6,13 +6,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from .game_content import Chapter, CHAPTERS
 from .game_engine import (validate_chapter, content, initial, view, act, reconcile,
-                          meets, grant, finish_object, find_scene, find_object, puzzle_for)
+                          meets, grant, finish_object, find_scene, find_object, puzzle_for, update_waits)
 from .models import GameProgress, GameContent
 from .services import locked_user, fail, audit
 
 class Action(BaseModel):
     model_config=ConfigDict(extra="forbid")
-    kind: Literal["scene","interact","talk","solve","hint","close","depart"]
+    kind: Literal["scene","interact","talk","solve","hint","close","close_focus","depart"]
     target: str = Field(default="",max_length=80)
     item: str = Field(default="",max_length=80)
     choice: str = Field(default="",max_length=80)
@@ -21,7 +21,7 @@ class Action(BaseModel):
 
 class TestAction(BaseModel):
     model_config=ConfigDict(extra="forbid")
-    kind: Literal["reset","jump","solve","advance_time","answers"]
+    kind: Literal["reset","jump","solve","advance_time","advance_wait","answers"]
     target: str = Field(default="",max_length=80)
     version: int = Field(ge=0)
 
@@ -50,6 +50,9 @@ def install_game(app,current,mutation,admin,admin_write,writing):
         with writing() as db:
             ch=content(db,slug);playable(ch,user)
             row=row_for(db,user,ch,sandbox)
+            st=deepcopy(row.state)
+            if update_waits(ch,st):
+                reconcile(db,ch,st,user["id"],sandbox);save(row,st)
             return view(ch,row.state,row.version,sandbox)
 
     @app.post("/api/v1/game/{slug}/action")
@@ -59,6 +62,7 @@ def install_game(app,current,mutation,admin,admin_write,writing):
             ch=content(db,slug);playable(ch,user)
             row=row_for(db,user,ch,sandbox);version_check(row,data.version)
             st=deepcopy(row.state)
+            update_waits(ch,st)
             message=act(db,ch,st,user["id"],sandbox,data)
             reconcile(db,ch,st,user["id"],sandbox)
             save(row,st)
@@ -104,6 +108,10 @@ def install_game(app,current,mutation,admin,admin_write,writing):
             elif data.kind=="advance_time":
                 if st["started_at"] is None: fail("Ожидание ещё не началось")
                 st["started_at"]=time.time()-ch.wait_seconds-1
+            elif data.kind=="advance_wait":
+                w=next((w for w in ch.waits if w.id==data.target),None)
+                if not w or w.id not in st.get("waits",{}): fail("Ожидание ещё не началось")
+                st["waits"][w.id]=time.time()-w.seconds-1
             elif data.kind=="solve":
                 o=find_object(ch,st,st["active"] or "")
                 if o.kind!="puzzle": fail("Открой головоломку")
@@ -123,7 +131,7 @@ def install_game(app,current,mutation,admin,admin_write,writing):
                             for c in o.choices:
                                 if meets(c.requires,st): grant(st,c.grants)
                 if not meets(target.requires,st): fail("Не удалось открыть сцену")
-                st["scene"]=target.id;st["active"]=None
+                st["scene"]=target.id;st["active"]=None;st["focus"]=None
                 st["visited"]=sorted(set(st["visited"])|{target.id});st["started"]=True
             reconcile(db,ch,st,user["id"],True);save(row,st)
             return {"game":view(ch,st,row.version,True),"message":"Тестовый прогресс обновлён"}

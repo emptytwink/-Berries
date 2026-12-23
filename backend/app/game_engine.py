@@ -1,7 +1,7 @@
 """Server-authoritative game actions, content validation and public projection."""
 import time
 from copy import deepcopy
-from .game_content import Chapter, CHAPTERS
+from .game_content import Chapter, CHAPTERS, upgrade_exploration
 from .models import GameContent
 from .services import fail, change_wallet
 
@@ -11,7 +11,11 @@ def validate_chapter(ch):
     objects=[o for s in ch.scenes for o in s.objects]
     if not scenes or len(scenes)!=len(ch.scenes) or len(puzzles)!=len(ch.puzzles) or len({o.id for o in objects})!=len(objects):
         raise ValueError("Повторяющиеся идентификаторы")
-    known={"f:"+o.id for o in objects}|{"p:"+p for p in puzzles}|{"i:"+i for i in ch.items}
+    known={"f:"+o.id for o in objects}|{"p:"+p for p in puzzles}|{"i:"+i for i in ch.items}|{"w:"+w.id for w in ch.waits}
+    if len({w.id for w in ch.waits})!=len(ch.waits): raise ValueError("Повтор ожидания")
+    for w in ch.waits:
+        if not w.starts: raise ValueError("Ожиданию нужно условие начала")
+        if any(t not in known for t in w.starts): raise ValueError("Неизвестное условие ожидания")
     grants={"n:"+n for n in ch.notes}|known
     def check(tokens, allowed):
         if any(t not in allowed for t in tokens): raise ValueError("Неизвестная ссылка: "+str(tokens))
@@ -22,6 +26,10 @@ def validate_chapter(ch):
             raise ValueError("Недопустимый путь изображения")
         for o in s.objects:
             check(o.requires,known);check(o.grants,grants)
+            if o.parent and not any(p.id==o.parent and p.kind=="focus" for p in s.objects):
+                raise ValueError("Крупный план не найден")
+            if o.kind=="focus" and not o.focus_rect: raise ValueError("Нет области крупного плана")
+            if o.kind=="travel" and o.destination not in scenes: raise ValueError("Выход не найден")
             if o.uses: check(["i:"+o.uses],known)
             if o.kind=="puzzle" and o.puzzle not in puzzles: raise ValueError("Головоломка не найдена")
             if o.kind=="talk" and not o.choices: raise ValueError("Нет реплик")
@@ -29,8 +37,11 @@ def validate_chapter(ch):
             for c in o.choices: check(c.requires,known);check(c.grants,grants)
     for p in ch.puzzles:
         if not p.hints: raise ValueError("Нужна подсказка")
-        if p.kind=="order" and (not isinstance(p.answer,list) or sorted(p.answer)!=sorted(p.options)):
+        if p.kind in ("order","photo") and (not isinstance(p.answer,list) or sorted(p.answer)!=sorted(p.options)):
             raise ValueError("Проверь фрагменты")
+        if p.kind=="photo" and (not p.image.startswith(("/game-","/uploads/")) or not p.image_rect
+                or sorted(p.options)!=["1","2","3","4"]):
+            raise ValueError("Проверь фотографию")
         if p.kind=="match" and (not isinstance(p.answer,list) or len(p.answer)!=len(p.rows) or any(a not in p.options for a in p.answer) or len(set(p.answer))!=len(p.answer)):
             raise ValueError("Проверь сопоставление")
         if p.kind in ("choice","code","cipher") and not isinstance(p.answer,str): raise ValueError("Проверь ответ")
@@ -47,6 +58,8 @@ def validate_chapter(ch):
     visited=set()
     while True:
         before=(len(reachable),len(visited))
+        for w in ch.waits:
+            if set(w.starts)<=reachable: reachable.add("w:"+w.id)
         for s in ch.scenes:
             if not set(s.requires)<=reachable: continue
             visited.add(s.id)
@@ -67,11 +80,11 @@ def content(db,slug="belmor"):
     base=CHAPTERS.get(slug)
     if not base: fail("История не найдена",404)
     row=db.get(GameContent,base.id)
-    return Chapter.model_validate(row.content) if row else base
+    return upgrade_exploration(Chapter.model_validate(row.content)) if row else base
 
 def initial(ch):
     return {"scene":ch.scenes[0].id,"tokens":[],"notes":[],"active":None,"hints":{},"stars":[],
-            "started_at":None,"visited":[ch.scenes[0].id],"started":False,"awards":{}}
+            "started_at":None,"visited":[ch.scenes[0].id],"started":False,"awards":{},"focus":None,"waits":{}}
 
 def tokens(st): return set(st["tokens"])
 def meets(req,st): return set(req)<=tokens(st)
@@ -97,7 +110,18 @@ def correct(p,answer):
         return isinstance(answer,str) and answer.strip().upper()==str(p.answer).upper()
     return isinstance(answer,list) and answer==p.answer
 
+def update_waits(ch,st,now=None):
+    now=time.time() if now is None else now
+    before=deepcopy((st.get("waits",{}),st["tokens"]))
+    waits=st.setdefault("waits",{})
+    for w in ch.waits:
+        if meets(w.starts,st):
+            waits.setdefault(w.id,now)
+            if now>=waits[w.id]+w.seconds: grant(st,["w:"+w.id])
+    return before!=(waits,st["tokens"])
+
 def reconcile(db,ch,st,uid,sandbox):
+    update_waits(ch,st)
     if meets(ch.finish,st) and st["started_at"] is None: st["started_at"]=time.time()
     if meets(ch.finish,st):
         for i,req in enumerate(ch.star_requirements):
@@ -114,12 +138,15 @@ def act(db,ch,st,uid,sandbox,action):
     if kind=="scene":
         s=find_scene(ch,action.target)
         if not s or not meets(s.requires,st): fail("Сцена закрыта",403)
-        if st["scene"]!=s.id: st["active"]=None
+        if st["scene"]!=s.id: st["active"]=None;st["focus"]=None
         st["scene"]=s.id
         st["visited"]=sorted(set(st["visited"])|{s.id})
         return ""
     if kind=="close":
         st["active"]=None
+        return ""
+    if kind=="close_focus":
+        st["focus"]=None
         return ""
     if kind=="depart":
         if st["started_at"] is None or time.time()<st["started_at"]+ch.wait_seconds:
@@ -148,6 +175,15 @@ def act(db,ch,st,uid,sandbox,action):
         return p.hints[level-1]
     o=find_object(ch,st,action.target)
     if kind=="interact":
+        if o.kind=="focus":
+            st["focus"]=o.id
+            return ""
+        if o.kind=="travel":
+            target=find_scene(ch,o.destination)
+            if not target or not meets(target.requires,st): fail("Путь пока закрыт",403)
+            st["scene"]=target.id;st["focus"]=None;st["active"]=None
+            st["visited"]=sorted(set(st["visited"])|{target.id})
+            return ""
         if "f:"+o.id in tokens(st) and o.kind!="talk": return "Уже осмотрено"
         if o.uses and (action.item!=o.uses or "i:"+o.uses not in tokens(st)):
             fail("Выбери подходящий предмет в инвентаре")
@@ -179,7 +215,13 @@ def view(ch,st,version,sandbox,now=None):
     for o in current.objects:
         if not meets(o.requires,st): continue
         done="f:"+o.id in ts and o.kind!="talk"
-        objects.append({"id":o.id,"rect":o.rect,"label":o.label,"kind":o.kind,"done":done})
+        detail_text=""
+        if o.detail:
+            detail_text=next((ch.items[t[2:]].get("description","") for t in o.grants
+                              if t.startswith("i:") and t[2:] in ch.items),o.message)
+        objects.append({"id":o.id,"rect":o.rect,"label":o.label,"kind":o.kind,"done":done,
+                        "parent":o.parent,"focus_rect":o.focus_rect,"detail":o.detail,
+                        "destination":o.destination,"detail_text":detail_text})
     active=None
     if st["active"]:
         o=next((o for o in current.objects if o.id==st["active"]),None)
@@ -193,7 +235,10 @@ def view(ch,st,version,sandbox,now=None):
                     "choices":[{"id":c.id,"text":c.text} for c in o.choices if meets(c.requires,st)]}
     end=st["started_at"]+ch.wait_seconds if st["started_at"] is not None else None
     return {"chapter":{"id":ch.id,"story":ch.story,"title":ch.title,"description":ch.description},
-        "version":version,"sandbox":sandbox,"scene":{"id":current.id,"title":current.title,"image":current.image,"objects":objects,
+        "version":version,"sandbox":sandbox,"focus":st.get("focus"),
+        "waits":[{"id":w.id,"title":w.title,"ends_at":st.get("waits",{}).get(w.id,0)+w.seconds}
+                 for w in ch.waits if w.id in st.get("waits",{}) and "w:"+w.id not in ts],
+        "scene":{"id":current.id,"title":current.title,"image":current.image,"objects":objects,
             "search":[{"id":i,"text":label,"found":"f:"+i in ts} for i,label in current.search.items()]},
         "map":[{"id":s.id,"title":s.title,"available":meets(s.requires,st),"visited":s.id in st["visited"]} for s in ch.scenes],
         "items":[{"id":i,**ch.items[i]} for i in ch.items if "i:"+i in ts],

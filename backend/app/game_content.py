@@ -16,7 +16,11 @@ class Hotspot(Strict):
     id: str
     label: str
     rect: tuple[float,float,float,float]
-    kind: Literal["inspect","pick","puzzle","talk","use"]
+    kind: Literal["inspect","pick","puzzle","talk","use","focus","travel"]
+    parent: str = ""
+    focus_rect: tuple[float,float,float,float] | None = None
+    destination: str = ""
+    detail: bool = False
     requires: list[str] = []
     grants: list[str] = []
     uses: str = ""
@@ -25,9 +29,11 @@ class Hotspot(Strict):
     choices: list[Choice] = []
     @model_validator(mode="after")
     def bounds(self):
-        x,y,w,h=self.rect
-        if min(x,y)<0 or min(w,h)<=0 or x+w>1 or y+h>1:
-            raise ValueError("Область должна находиться внутри изображения")
+        for rect in (self.rect,self.focus_rect):
+            if rect is None: continue
+            x,y,w,h=rect
+            if min(x,y)<0 or min(w,h)<=0 or x+w>1 or y+h>1:
+                raise ValueError("Область должна находиться внутри изображения")
         return self
 
 class Scene(Strict):
@@ -40,7 +46,7 @@ class Scene(Strict):
 
 class Puzzle(Strict):
     id: str
-    kind: Literal["order","code","choice","match","cipher"]
+    kind: Literal["order","code","choice","match","cipher","photo"]
     title: str
     prompt: str
     options: list[str] = []
@@ -48,6 +54,15 @@ class Puzzle(Strict):
     answer: str | list[str]
     hints: list[str]
     error_message: str = "Пока не сходится. Проверь улики и попробуй ещё раз."
+    image: str = ""
+    image_rect: tuple[float,float,float,float] | None = None
+    @model_validator(mode="after")
+    def image_bounds(self):
+        if self.image_rect:
+            x,y,w,h=self.image_rect
+            if min(x,y)<0 or min(w,h)<=0 or x+w>1 or y+h>1:
+                raise ValueError("Область фотографии должна находиться внутри изображения")
+        return self
 
 class Task(Strict):
     id: str
@@ -60,12 +75,19 @@ class Task(Strict):
     optional: bool = False
     reward_star: int | None = Field(default=None,ge=0,le=2)
 
+class StoryWait(Strict):
+    id: str
+    title: str
+    starts: list[str]
+    seconds: int = Field(ge=0,le=864000)
+
 class Chapter(Strict):
     id: str
     story: str
     title: str
     description: str
     published: bool = True
+    exploration_version: int = 0
     wait_seconds: int = Field(default=14400, ge=0, le=604800)
     rewards: list[Annotated[int,Field(ge=0)]] = Field(default=[20,10,10], min_length=3, max_length=3)
     star_requirements: list[list[str]] = Field(default=[["p:cipher"],["f:secret"],["p:chronology"]], min_length=3,max_length=3)
@@ -74,6 +96,7 @@ class Chapter(Strict):
     scenes: list[Scene]
     puzzles: list[Puzzle]
     tasks: list[Task] = []
+    waits: list[StoryWait] = []
     finish: list[str] = ["p:cipher"]
 
 def obj(id,label,rect,kind="inspect",**kw):
@@ -185,6 +208,85 @@ CONTENT = Chapter.model_validate(dict(
             options=["Передан ключ","Прибыла актриса","Лоран получил письмо","Прибыл издатель"])
     ]
 ))
+
+# Exploration views keep all coordinates in the original illustration.
+def configure_exploration(ch):
+    scenes={s.id:s for s in ch.scenes}
+    def add(scene_id,**data):
+        scenes[scene_id].objects.append(Hotspot.model_validate(data))
+    add("train",id="train-table",label="Столик",rect=(.03,.54,.73,.37),
+        kind="focus",focus_rect=(.02,.52,.76,.40))
+    add("hotel",id="hotel-counter",label="Стойка регистрации",rect=(.46,.33,.40,.22),
+        kind="focus",focus_rect=(.43,.30,.44,.28))
+    add("room",id="room-desk",label="Письменный стол",rect=(.43,.43,.32,.25),
+        kind="focus",focus_rect=(.42,.40,.34,.31))
+    parents={"ticket":"train-table","paper":"train-table","envelope":"train-table",
+             "assemble":"train-table","ledger":"hotel-counter","envelopes":"hotel-counter",
+             "roomletter":"room-desk","drawer":"room-desk","lock":"room-desk","cipher":"room-desk"}
+    for s in ch.scenes:
+        for o in s.objects:
+            if o.id in parents: o.parent=parents[o.id]
+            if o.id in {"ticket","key","paper","case","envelope","roomletter","ledger","clock","tag","glass"}:
+                o.detail=True
+    add("train",id="train-exit",label="Дверь на платформу",rect=(.94,.27,.055,.32),
+        kind="travel",destination="station")
+    add("station",id="station-exit",label="Выход к гранд-отелю",rect=(.87,.27,.11,.18),
+        kind="travel",destination="hotel")
+    add("hotel",id="hotel-stairs",label="Проход к номерам",rect=(.16,.14,.13,.30),
+        kind="travel",destination="room")
+    add("room",id="room-exit",label="Вернуться в холл",rect=(0,.40,.045,.20),
+        kind="travel",destination="hotel")
+    add("train",id="photo",label="Фотография Ривьеры",rect=(.65,.045,.20,.10),
+        kind="puzzle",puzzle="photo",requires=["f:case"],grants=["n:photo"])
+    ch.notes["photo"]="В дорожном футляре сохранился снимок бухты Бельмора."
+    ch.puzzles.append(Puzzle(id="photo",kind="photo",title="Фотография Ривьеры",
+        prompt="Собери четыре части фотографии бухты.",options=["3","1","4","2"],
+        answer=["1","2","3","4"],image="/game-train.webp",image_rect=(.20,.10,.22,.28),
+        hints=["Найди верхний край бухты.","Море находится под горами.","Размести части по строкам слева направо."]))
+    ch.waits.append(StoryWait(id="receipt",title="Лоран ищет квитанцию",starts=["p:envelopes"],seconds=900))
+    next(o for o in scenes["room"].objects if o.id=="secret").requires=["w:receipt"]
+    ch.exploration_version=1
+    return ch
+
+CONTENT=configure_exploration(CONTENT)
+
+def upgrade_exploration(ch):
+    """Add the new views to older saved editions using the original illustrations."""
+    if ch.exploration_version>=1: return ch
+    ch=ch.model_copy(deep=True)
+    original={s.id:s for s in CONTENT.scenes}
+    scenes={s.id:s for s in ch.scenes}
+    if not all(i in scenes and scenes[i].image==original[i].image for i in original):
+        return ch
+    ids={o.id for s in ch.scenes for o in s.objects}
+    added={"train-table","hotel-counter","room-desk","train-exit","station-exit","hotel-stairs","room-exit","photo"}
+    if not {o.id for s in CONTENT.scenes for o in s.objects if o.id not in added}<=ids:
+        return ch
+    for sid,source in original.items():
+        target=scenes[sid]
+        for o in source.objects:
+            if o.id in added and o.id not in ids:
+                target.objects.append(o.model_copy(deep=True));ids.add(o.id)
+            elif o.parent and any(t.id==o.id for t in target.objects) and o.parent in (ids|added):
+                existing=next(t for t in target.objects if t.id==o.id)
+                existing.parent=o.parent
+                existing.detail=existing.detail or o.detail
+            elif o.detail:
+                existing=next((t for t in target.objects if t.id==o.id),None)
+                if existing: existing.detail=True
+    for s in ch.scenes:
+        for focus in (o for o in s.objects if o.kind=="focus" and o.focus_rect):
+            rects=[focus.focus_rect]+[o.rect for o in s.objects if o.parent==focus.id]
+            x=min(r[0] for r in rects);y=min(r[1] for r in rects)
+            focus.focus_rect=(x,y,max(r[0]+r[2] for r in rects)-x,max(r[1]+r[3] for r in rects)-y)
+    if "photo" in ids and not any(p.id=="photo" for p in ch.puzzles):
+        ch.puzzles.append(next(p for p in CONTENT.puzzles if p.id=="photo").model_copy(deep=True))
+        ch.notes.setdefault("photo",CONTENT.notes["photo"])
+    if {"secret","envelopes"}<=ids and not any(w.id=="receipt" for w in ch.waits):
+        ch.waits.append(CONTENT.waits[0].model_copy(deep=True))
+        next(o for s in ch.scenes for o in s.objects if o.id=="secret").requires.append("w:receipt")
+    ch.exploration_version=1
+    return ch
 
 # Register another validated chapter here without changing the engine.
 CHAPTERS = {"belmor": CONTENT}

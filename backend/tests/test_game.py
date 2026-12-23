@@ -41,7 +41,7 @@ def through_hotel(p):
     p.solve("envelopes","Красный")
     p.scene("room")
 
-def test_full_chapter_rewards_timer_and_restore(seed):
+def test_full_chapter_rewards_timer_and_restore(seed,monkeypatch):
     c=client_for(1);p=Player(c)
     assert p.action("scene","room").status_code==403
     assert p.action("interact","key").status_code==200
@@ -62,6 +62,13 @@ def test_full_chapter_rewards_timer_and_restore(seed):
     end=p.game["ends_at"]
     restored=Player(c)
     assert restored.game["ends_at"]==end and restored.game["scene"]["id"]=="room"
+    assert restored.action("interact","secret").status_code==403
+    from app import game_engine
+    from types import SimpleNamespace
+    import time
+    future=time.time()+901
+    monkeypatch.setattr(game_engine,"time",SimpleNamespace(time=lambda:future))
+    restored=Player(c)
     restored.click("secret")
     restored.solve("chronology",["Прибыл издатель","Прибыла актриса","Лоран получил письмо","Передан ключ"])
     assert restored.game["stars"]==[0,1,2] and restored.game["earned"]==40
@@ -129,3 +136,51 @@ def test_content_validation_rejects_cycles_and_invalid_answers():
     try: validate_chapter(Chapter.model_validate(raw))
     except ValueError: pass
     else: raise AssertionError("invalid answer accepted")
+
+def test_focus_travel_photo_and_story_wait(seed):
+    c=client_for(1);p=Player(c)
+    p.click("train-table")
+    assert p.game["focus"]=="train-table"
+    p.ok("close_focus")
+    assert p.game["focus"] is None
+    p.click("case");p.click("photo")
+    assert p.game["active"]["puzzle"]["kind"]=="photo"
+    assert p.action("solve","photo",answer=["2","1","3","4"]).status_code==400
+    p.ok("solve","photo",answer=["1","2","3","4"])
+    assert any(n["id"]=="photo" for n in p.game["notes"])
+    assert p.action("interact","train-exit").status_code==403
+    through_hotel(p)
+    assert any(w["id"]=="receipt" for w in p.game["waits"])
+    assert p.action("interact","secret").status_code==403
+    other=Player(c)
+    p.click("room-desk")
+    assert other.action("close_focus").status_code==409
+    assert c.get("/api/v1/me").json()["balance"]==100
+
+def test_sandbox_wait_can_advance_without_rewards(seed):
+    c=client_for(3);p=Player(c,True)
+    through_hotel(p)
+    r=c.post("/api/v1/admin/game/belmor/test",json={
+        "kind":"advance_wait","target":"receipt","version":p.game["version"]})
+    assert r.status_code==200,r.text
+    p.game=r.json()["game"]
+    assert not p.game["waits"]
+    p.click("secret")
+    assert c.get("/api/v1/me").json()["balance"]==0
+
+def test_legacy_edited_chapter_upgrade_preserves_content():
+    from app.game_content import upgrade_exploration
+    raw=CONTENT.model_dump()
+    added={"train-table","hotel-counter","room-desk","train-exit","station-exit","hotel-stairs","room-exit","photo"}
+    raw.pop("exploration_version");raw["waits"]=[]
+    raw["puzzles"]=[p for p in raw["puzzles"] if p["id"]!="photo"]
+    for s in raw["scenes"]:
+        s["objects"]=[o for o in s["objects"] if o["id"] not in added]
+        for o in s["objects"]:
+            for key in ("parent","focus_rect","detail","destination"): o.pop(key)
+            if o["id"]=="secret": o["requires"]=[]
+            if o["id"]=="ticket": o["label"]="Мой билет"
+    upgraded=validate_chapter(upgrade_exploration(Chapter.model_validate(raw)))
+    ticket=next(o for o in upgraded.scenes[0].objects if o.id=="ticket")
+    assert ticket.label=="Мой билет" and ticket.parent=="train-table"
+    assert upgraded.waits and upgraded.exploration_version==1

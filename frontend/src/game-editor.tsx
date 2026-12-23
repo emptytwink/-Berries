@@ -27,7 +27,7 @@ export function GameEditor({onPreview}:{onPreview:(scene:string)=>void}) {
   }
   function addObject() {
     const o:EditorObject={id:'object-'+Date.now(),label:'Новый объект',rect:[.4,.4,.12,.12],kind:'inspect',
-      requires:[],grants:[],uses:'',puzzle:'',message:'',choices:[]}
+      requires:[],grants:[],uses:'',puzzle:'',message:'',choices:[],parent:'',focus_rect:null,detail:false,destination:''}
     changeScene({objects:[...scene.objects,o]});setObjectIndex(scene.objects.length)
   }
   async function upload(file?:File) {
@@ -75,8 +75,17 @@ export function GameEditor({onPreview}:{onPreview:(scene:string)=>void}) {
     </div>
     {obj&&<div className="filters">
       <label>Подпись<input value={obj.label} onChange={e=>changeObject({label:e.target.value})}/></label>
-      <label>Действие<select value={obj.kind} onChange={e=>changeObject({kind:e.target.value as EditorObject['kind']})}>
-        {Object.entries({inspect:'Осмотреть',pick:'Подобрать',puzzle:'Головоломка',talk:'Разговор',use:'Использовать предмет'}).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
+      <label>Действие<select value={obj.kind} onChange={e=>changeObject({kind:e.target.value as EditorObject['kind'],focus_rect:e.target.value==='focus'?(obj.focus_rect||obj.rect):obj.focus_rect})}>
+        {Object.entries({inspect:'Осмотреть',pick:'Подобрать',puzzle:'Головоломка',talk:'Разговор',use:'Использовать предмет',focus:'Крупный план',travel:'Переход'}).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
+      <label>Родительский крупный план<select value={obj.parent||''} onChange={e=>changeObject({parent:e.target.value})}><option value="">Основная сцена</option>
+        {scene.objects.filter(o=>o.kind==='focus'&&o.id!==obj.id).map(o=><option key={o.id} value={o.id}>{o.label}</option>)}</select></label>
+      {obj.kind==='travel'&&<label>Сцена назначения<select value={obj.destination||''} onChange={e=>changeObject({destination:e.target.value})}>
+        <option value="">Выбери сцену</option>{draft.scenes.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>}
+      {obj.kind==='focus'&&(['X','Y','Ширина','Высота'] as const).map((label,i)=><label key={label}>Крупный план · {label}
+        <input type="number" min="0" max="1" step=".01" value={(obj.focus_rect||obj.rect)[i]} onChange={e=>{
+          const focus_rect=[...(obj.focus_rect||obj.rect)] as EditorObject['rect'];focus_rect[i]=Number(e.target.value);changeObject({focus_rect})
+        }}/></label>)}
+      <label className="check"><input type="checkbox" checked={!!obj.detail} onChange={e=>changeObject({detail:e.target.checked})}/>Показывать крупный план перед действием</label>
       {(['X','Y','Ширина','Высота'] as const).map((label,i)=><label key={label}>{label}<input type="number" min="0" max="1" step=".01" value={obj.rect[i]}
         onChange={e=>{const rect=[...obj.rect] as EditorObject['rect'];rect[i]=Number(e.target.value);changeObject({rect})}}/></label>)}
       <label>Сообщение<textarea value={obj.message} onChange={e=>changeObject({message:e.target.value})}/></label>

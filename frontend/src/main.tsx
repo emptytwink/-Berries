@@ -101,8 +101,8 @@ function App() {
   if(!user)return <Login onLogin={refresh}/>
   function open(id:number){setSelected([...catalog,...favorites].find(p=>p.id===id)??null)}
   if(page==='game'||(page==='game-test'&&user.admin))return <Suspense fallback={<p>Открываем дело…</p>}>
-    <Game key={page} sandbox={page==='game-test'} isAdmin={user.admin}
-      onExit={()=>{go('home');refresh();load()}} onTest={()=>go('game-test')} onWallet={refresh}/>
+    <Game key={page} sandbox={page==='game-test'}
+      onExit={()=>{go('home');refresh();load()}} onWallet={refresh}/>
   </Suspense>
   return <Layout user={user} page={page} go={go} search={search} setSearch={setSearch} logout={logout}>
     {error && <div role="alert" className="error">{error} <button onClick={()=>setError('')}>Закрыть</button></div>}
