@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 230"><defs>
+<linearGradient id="pink" x2=".8" y2="1"><stop stop-color="#ffbbce"/><stop offset="1" stop-color="#a63567"/></linearGradient>
+<linearGradient id="gold" x2=".8" y2="1"><stop stop-color="#fff0b4"/><stop offset=".48" stop-color="#d5a657"/><stop offset="1" stop-color="#a36835"/></linearGradient>
+<linearGradient id="plum" x2=".8" y2="1"><stop stop-color="#b58aad"/><stop offset="1" stop-color="#55304e"/></linearGradient>
+<linearGradient id="cream" x2=".8" y2="1"><stop stop-color="#fff8e7"/><stop offset="1" stop-color="#e0bfae"/></linearGradient>
+<linearGradient id="leaf" x2="1" y2="1"><stop stop-color="#a3ac82"/><stop offset="1" stop-color="#526d59"/></linearGradient>
+</defs><rect width="100%" height="100%" fill="#f3dfd8"/><ellipse cx="160" cy="193" rx="91" ry="13" fill="#61354d" opacity=".12"/><path d="M71 135 Q83 89 132 100 L217 108 Q248 113 251 151 L239 181 80 181Z" fill="url(#cream)"/>
+<path d="M72 145 Q105 126 148 140 Q197 159 247 136 L239 183 80 183Z" fill="url(#pink)"/>
+<path d="M85 112 Q95 87 132 98 L155 117 Q120 132 85 112Z" fill="#f9e6db"/>
+<path d="M150 156 Q170 165 190 164 M105 151 Q124 154 136 160" stroke="#c56c8d" fill="none" stroke-width="2"/></svg>

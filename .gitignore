@@ -1,0 +1,19 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+.pytest_cache/
+*.db
+*.db-*
+node_modules/
+.npm-cache/
+dist/
+uploads/
+test-results/
+playwright-report/
+.playwright-browsers/
+.playwright-mcp/
+/Адвент календарь.zip

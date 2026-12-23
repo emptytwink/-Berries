@@ -1,0 +1,67 @@
+name: lavzon
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: lavzon
+      POSTGRES_USER: lavzon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U lavzon -d lavzon"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [private]
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://lavzon:${POSTGRES_PASSWORD}@db:5432/lavzon
+      ENVIRONMENT: production
+      UPLOAD_DIR: /data/uploads
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Set ALLOWED_HOSTS}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      private:
+        ipv4_address: 172.30.24.3
+    healthcheck:
+      test: ["CMD","python","-c","import os,urllib.request; urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/ready',headers={'Host':os.environ['ALLOWED_HOSTS'].split(',')[0]}))"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+  proxy:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_started
+    networks:
+      private:
+        ipv4_address: 172.30.24.2
+networks:
+  private:
+    ipam:
+      config:
+        - subnet: 172.30.24.0/24
+volumes:
+  database:
+  uploads:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 270"><defs>
+<linearGradient id="pink" x2=".8" y2="1"><stop stop-color="#ffbbce"/><stop offset="1" stop-color="#a63567"/></linearGradient>
+<linearGradient id="gold" x2=".8" y2="1"><stop stop-color="#fff0b4"/><stop offset=".48" stop-color="#d5a657"/><stop offset="1" stop-color="#a36835"/></linearGradient>
+<linearGradient id="plum" x2=".8" y2="1"><stop stop-color="#b58aad"/><stop offset="1" stop-color="#55304e"/></linearGradient>
+<linearGradient id="cream" x2=".8" y2="1"><stop stop-color="#fff8e7"/><stop offset="1" stop-color="#e0bfae"/></linearGradient>
+<linearGradient id="leaf" x2="1" y2="1"><stop stop-color="#a3ac82"/><stop offset="1" stop-color="#526d59"/></linearGradient>
+</defs><g transform="translate(46 -8) scale(1.35)">
+    <path d="M75 99 L162 75 250 102 161 132Z" fill="#f3a5bd"/>
+    <path d="M75 99 L161 128 161 194 75 161Z" fill="url(#pink)"/>
+    <path d="M161 128 L250 102 250 166 161 194Z" fill="#a7416c"/>
+    <path d="M108 110 L127 116 127 181 108 174Z M196 118 L215 112 215 177 196 183Z" fill="url(#gold)"/>
+    <path d="M67 89 L159 62 258 92 161 122Z" fill="#ffc4d4"/>
+    <path d="M67 89 L161 119 161 137 67 106Z" fill="#ce6c94"/>
+    <path d="M161 119 L258 92 258 110 161 137Z" fill="url(#pink)"/>
+    <path d="M107 77 L128 71 224 101 204 107Z M139 68 L159 62 68 89 89 96Z" fill="url(#gold)"/>
+    <path d="M159 76 C105 70 95 33 115 30 C133 27 153 57 159 76 C166 45 191 20 206 32 C226 51 185 72 159 76Z" fill="url(#gold)" stroke="#b37c42" stroke-width="2"/>
+    <path d="M159 76 Q132 61 119 45 M159 76 Q184 55 198 42" fill="none" stroke="#996331" stroke-width="2"/>
+    <ellipse cx="160" cy="76" rx="12" ry="9" fill="url(#gold)"/></g><g fill="none" stroke="#e9b875" stroke-width="2" opacity=".85"><path d="M46 69 q-17 37 2 72 M41 91 q-21 -10 -23 -25 M43 113 q16 -18 19 -31 M389 101 q28 30 18 68 M405 135 q19 -12 23 -27"/></g>
+<g fill="#efc68b"><path d="M55 41 l3 9 9 3 -9 3 -3 9 -3 -9 -9 -3 9 -3Z M383 42 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3Z M368 206 l2 6 6 2 -6 2 -2 6 -2 -6 -6 -2 6 -2Z"/></g></svg>

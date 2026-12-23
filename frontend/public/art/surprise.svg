@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 230"><defs>
+<linearGradient id="pink" x2=".8" y2="1"><stop stop-color="#ffbbce"/><stop offset="1" stop-color="#a63567"/></linearGradient>
+<linearGradient id="gold" x2=".8" y2="1"><stop stop-color="#fff0b4"/><stop offset=".48" stop-color="#d5a657"/><stop offset="1" stop-color="#a36835"/></linearGradient>
+<linearGradient id="plum" x2=".8" y2="1"><stop stop-color="#b58aad"/><stop offset="1" stop-color="#55304e"/></linearGradient>
+<linearGradient id="cream" x2=".8" y2="1"><stop stop-color="#fff8e7"/><stop offset="1" stop-color="#e0bfae"/></linearGradient>
+<linearGradient id="leaf" x2="1" y2="1"><stop stop-color="#a3ac82"/><stop offset="1" stop-color="#526d59"/></linearGradient>
+</defs><rect width="100%" height="100%" fill="#f0d7e3"/><ellipse cx="160" cy="193" rx="91" ry="13" fill="#61354d" opacity=".12"/><g transform="translate(0 0) scale(1)">
+    <path d="M75 99 L162 75 250 102 161 132Z" fill="#f3a5bd"/>
+    <path d="M75 99 L161 128 161 194 75 161Z" fill="url(#pink)"/>
+    <path d="M161 128 L250 102 250 166 161 194Z" fill="#a7416c"/>
+    <path d="M108 110 L127 116 127 181 108 174Z M196 118 L215 112 215 177 196 183Z" fill="url(#gold)"/>
+    <path d="M67 89 L159 62 258 92 161 122Z" fill="#ffc4d4"/>
+    <path d="M67 89 L161 119 161 137 67 106Z" fill="#ce6c94"/>
+    <path d="M161 119 L258 92 258 110 161 137Z" fill="url(#pink)"/>
+    <path d="M107 77 L128 71 224 101 204 107Z M139 68 L159 62 68 89 89 96Z" fill="url(#gold)"/>
+    <path d="M159 76 C105 70 95 33 115 30 C133 27 153 57 159 76 C166 45 191 20 206 32 C226 51 185 72 159 76Z" fill="url(#gold)" stroke="#b37c42" stroke-width="2"/>
+    <path d="M159 76 Q132 61 119 45 M159 76 Q184 55 198 42" fill="none" stroke="#996331" stroke-width="2"/>
+    <ellipse cx="160" cy="76" rx="12" ry="9" fill="url(#gold)"/></g></svg>

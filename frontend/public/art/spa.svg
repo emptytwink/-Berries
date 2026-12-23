@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 230"><defs>
+<linearGradient id="pink" x2=".8" y2="1"><stop stop-color="#ffbbce"/><stop offset="1" stop-color="#a63567"/></linearGradient>
+<linearGradient id="gold" x2=".8" y2="1"><stop stop-color="#fff0b4"/><stop offset=".48" stop-color="#d5a657"/><stop offset="1" stop-color="#a36835"/></linearGradient>
+<linearGradient id="plum" x2=".8" y2="1"><stop stop-color="#b58aad"/><stop offset="1" stop-color="#55304e"/></linearGradient>
+<linearGradient id="cream" x2=".8" y2="1"><stop stop-color="#fff8e7"/><stop offset="1" stop-color="#e0bfae"/></linearGradient>
+<linearGradient id="leaf" x2="1" y2="1"><stop stop-color="#a3ac82"/><stop offset="1" stop-color="#526d59"/></linearGradient>
+</defs><rect width="100%" height="100%" fill="#e6d9e7"/><ellipse cx="160" cy="193" rx="91" ry="13" fill="#61354d" opacity=".12"/><path d="M64 162 Q160 126 256 162 L241 183 Q158 207 79 183Z" fill="url(#plum)"/>
+<g fill="url(#cream)" stroke="#c6a9a0" stroke-width="1.5"><ellipse cx="110" cy="149" rx="39" ry="18"/><ellipse cx="119" cy="132" rx="28" ry="14"/><ellipse cx="123" cy="118" rx="18" ry="10"/></g>
+<path d="M168 89 L200 89 200 151 Q184 164 168 151Z" fill="url(#gold)"/><ellipse cx="184" cy="89" rx="16" ry="7" fill="#fff1d3"/>
+<path d="M184 85 Q170 72 184 58 Q196 74 184 85Z" fill="url(#gold)"/>
+<path d="M199 145 Q231 106 250 107 Q239 136 199 145 M218 128 Q206 101 210 94 Q226 107 218 128" fill="url(#leaf)"/></svg>

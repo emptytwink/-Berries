@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react'
+import { api, put } from './api'
+import type { GameObject } from './game-types'
+
+type EditorObject = Omit<GameObject,'done'> & {requires:string[];grants:string[];uses:string;puzzle:string;message:string;choices:unknown[]}
+type EditorScene = {id:string;title:string;image:string;requires:string[];objects:EditorObject[];search:Record<string,string>}
+type Draft = {id:string;story:string;title:string;description:string;published:boolean;wait_seconds:number;rewards:number[];scenes:EditorScene[];puzzles:unknown[];tasks:unknown[];items:unknown;notes:unknown;star_requirements:string[][];finish:string[]}
+
+export function GameEditor({onPreview}:{onPreview:(scene:string)=>void}) {
+  const [draft,setDraft]=useState<Draft|null>(null),[sceneIndex,setSceneIndex]=useState(0),[objectIndex,setObjectIndex]=useState(0)
+  const [error,setError]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false)
+  const [json,setJson]=useState(''),[advanced,setAdvanced]=useState(false)
+  useEffect(()=>{api<Draft>('/admin/game/belmor').then(d=>{setDraft(d);setJson(JSON.stringify(d,null,2))}).catch(e=>setError(e.message))},[])
+  if(!draft)return <p role={error?'alert':'status'}>{error||'Загружаем историю…'}</p>
+  const scene=draft.scenes[sceneIndex],obj=scene?.objects[objectIndex]
+  function change(p:Partial<Draft>) {setDraft(d=>d?{...d,...p}:d);setStatus('')}
+  function changeScene(p:Partial<EditorScene>) {
+    change({scenes:draft!.scenes.map((s,i)=>i===sceneIndex?{...s,...p}:s)})
+  }
+  function changeObject(p:Partial<EditorObject>) {
+    changeScene({objects:scene.objects.map((o,i)=>i===objectIndex?{...o,...p}:o)})
+  }
+  function addScene() {
+    const id='scene-'+Date.now()
+    change({scenes:[...draft!.scenes,{id,title:'Новая сцена',image:scene.image,requires:[],objects:[],search:{}}]})
+    setSceneIndex(draft!.scenes.length);setObjectIndex(0)
+  }
+  function addObject() {
+    const o:EditorObject={id:'object-'+Date.now(),label:'Новый объект',rect:[.4,.4,.12,.12],kind:'inspect',
+      requires:[],grants:[],uses:'',puzzle:'',message:'',choices:[]}
+    changeScene({objects:[...scene.objects,o]});setObjectIndex(scene.objects.length)
+  }
+  async function upload(file?:File) {
+    if(!file)return
+    const body=new FormData();body.append('file',file)
+    try {const r=await api<{image:string}>('/admin/images',{method:'POST',body});changeScene({image:r.image})}
+    catch(e){setError((e as Error).message)}
+  }
+  async function save(preview=false) {
+    setBusy(true);setError('');setStatus('')
+    try {
+      const value=advanced?JSON.parse(json) as Draft:draft!
+      await put('/admin/game/belmor',value)
+      setDraft(value);setJson(JSON.stringify(value,null,2));setStatus('История сохранена')
+      if(preview)onPreview(value.scenes[sceneIndex].id)
+    }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+  }
+  return <section className="game-editor">
+    <h2>Игровые истории</h2>
+    <div className="filters">
+      <label>Название главы<input value={draft.title} onChange={e=>change({title:e.target.value})}/></label>
+      <label>Описание<textarea value={draft.description} onChange={e=>change({description:e.target.value})}/></label>
+      <label>Ожидание, часов<input type="number" min="0" max="168" step=".25" value={draft.wait_seconds/3600} onChange={e=>change({wait_seconds:Math.round(Number(e.target.value)*3600)})}/></label>
+      {draft.rewards.map((v,i)=><label key={i}>Награда за звезду {i+1}, ЛК<input type="number" min="0" value={v} onChange={e=>change({rewards:draft.rewards.map((n,j)=>j===i?Number(e.target.value):n)})}/></label>)}
+      <label className="check"><input type="checkbox" checked={draft.published} onChange={e=>change({published:e.target.checked})}/>Опубликовано</label>
+    </div>
+    <div className="filters"><label>Сцена<select value={sceneIndex} onChange={e=>{setSceneIndex(Number(e.target.value));setObjectIndex(0)}}>
+      {draft.scenes.map((s,i)=><option key={s.id} value={i}>{s.title}</option>)}</select></label>
+      <button className="secondary" onClick={addScene}>Добавить сцену</button>
+      <button className="secondary" disabled={busy} onClick={()=>save(true)}>Сохранить и открыть в тесте</button></div>
+    <div className="filters"><label>Название сцены<input value={scene.title} onChange={e=>changeScene({title:e.target.value})}/></label>
+      <label>Изображение<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>upload(e.target.files?.[0])}/></label>
+      <label>Объект<select value={objectIndex} onChange={e=>setObjectIndex(Number(e.target.value))}>
+        {scene.objects.map((o,i)=><option key={o.id} value={i}>{o.label}</option>)}</select></label>
+      <button className="secondary" onClick={addObject}>Добавить объект</button></div>
+    <p>Выбери объект и нажми на изображение, чтобы переместить его область.</p>
+    <div className="editor-picture" onClick={e=>{
+      if(!obj)return
+      const r=e.currentTarget.getBoundingClientRect(),w=obj.rect[2],h=obj.rect[3]
+      changeObject({rect:[Math.max(0,Math.min(1-w,(e.clientX-r.left)/r.width-w/2)),
+        Math.max(0,Math.min(1-h,(e.clientY-r.top)/r.height-h/2)),w,h]})
+    }}><img src={scene.image} alt={scene.title}/>
+      {scene.objects.map((o,i)=><span key={o.id} className={i===objectIndex?'active':''} style={{
+        left:o.rect[0]*100+'%',top:o.rect[1]*100+'%',width:o.rect[2]*100+'%',height:o.rect[3]*100+'%'}}>{o.label}</span>)}
+    </div>
+    {obj&&<div className="filters">
+      <label>Подпись<input value={obj.label} onChange={e=>changeObject({label:e.target.value})}/></label>
+      <label>Действие<select value={obj.kind} onChange={e=>changeObject({kind:e.target.value as EditorObject['kind']})}>
+        {Object.entries({inspect:'Осмотреть',pick:'Подобрать',puzzle:'Головоломка',talk:'Разговор',use:'Использовать предмет'}).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
+      {(['X','Y','Ширина','Высота'] as const).map((label,i)=><label key={label}>{label}<input type="number" min="0" max="1" step=".01" value={obj.rect[i]}
+        onChange={e=>{const rect=[...obj.rect] as EditorObject['rect'];rect[i]=Number(e.target.value);changeObject({rect})}}/></label>)}
+      <label>Сообщение<textarea value={obj.message} onChange={e=>changeObject({message:e.target.value})}/></label>
+      <label>Предмет для применения<input value={obj.uses} onChange={e=>changeObject({uses:e.target.value})}/></label>
+      <label>Головоломка<select value={obj.puzzle} onChange={e=>changeObject({puzzle:e.target.value})}><option value="">Нет</option>
+        {(draft.puzzles as {id:string;title:string}[]).map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+      <button className="secondary" onClick={()=>{changeScene({objects:scene.objects.filter((_,i)=>i!==objectIndex)});setObjectIndex(0)}}>Удалить объект</button>
+    </div>}
+    <button className="secondary" onClick={()=>{
+      if(!advanced)setJson(JSON.stringify(draft,null,2))
+      else {try {setDraft(JSON.parse(json));setSceneIndex(0);setObjectIndex(0)}catch(e){setError((e as Error).message);return}}
+      setAdvanced(!advanced)
+    }}>{advanced?'Вернуться к визуальному редактору':'Редактировать диалоги, задания и головоломки в JSON'}</button>
+    {advanced&&<textarea className="editor-json" value={json} onChange={e=>setJson(e.target.value)} spellCheck={false}/>}
+    {error&&<p role="alert" className="error">{error}</p>}{status&&<p role="status">{status}</p>}
+    <button className="primary" disabled={busy} onClick={()=>save()}>Сохранить историю</button>
+  </section>
+}

@@ -1,0 +1,112 @@
+import { test, expect } from '@playwright/test'
+import { mkdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+test('полная глава в изолированном тестовом режиме',async ({page})=>{
+  test.skip(!process.env.E2E_ADMIN_EMAIL||!process.env.E2E_ADMIN_PASSWORD,'Нужен отдельный тестовый администратор')
+  test.setTimeout(90000)
+  async function shot(name:string) {
+    if(!process.env.GAME_SCREENSHOTS)return
+    const dir=fileURLToPath(new URL('../../screenshots/',import.meta.url))
+    mkdirSync(dir,{recursive:true})
+    await page.screenshot({path:resolve(dir,'game-'+name+'.png'),animations:'disabled'})
+  }
+  await page.goto('/#home')
+  await page.getByLabel('Электронная почта').fill(process.env.E2E_ADMIN_EMAIL!)
+  await page.getByLabel('Пароль',{exact:true}).fill(process.env.E2E_ADMIN_PASSWORD!)
+  await page.getByRole('button',{name:'Войти'}).click()
+  await page.getByLabel('Тайны Белки').click()
+  await page.getByRole('button',{name:'Открыть тестовое прохождение'}).click()
+  async function response(action:()=>Promise<unknown>,path='/game/belmor/action') {
+    const [r]=await Promise.all([page.waitForResponse(r=>r.url().includes(path)&&r.request().method()==='POST'),action()])
+    expect(r.ok(),await r.text()).toBeTruthy()
+    await expect(page.locator('.scene-viewport[aria-busy="true"]')).toHaveCount(0)
+  }
+  async function object(name:string) {
+    await response(async()=>{const b=page.getByRole('button',{name:'Осмотреть: '+name,exact:true});await b.focus();await b.press('Enter')})
+  }
+  async function item(name:string) {
+    await page.getByLabel('Инвентарь').click()
+    await page.locator('.inventory-item').filter({hasText:name}).getByRole('button',{name:'Выбрать предмет'}).click()
+  }
+  async function scene(name:string) {
+    await page.getByLabel('Карта сцен').click()
+    await response(()=>page.getByRole('dialog').getByRole('button',{name:new RegExp(name)}).click())
+    await expect(page.getByRole('heading',{name,exact:true})).toBeVisible()
+    await shot(({ 'Вокзал Бельмора':'station','Холл гранд-отеля':'hotel','Номер в отеле':'room' } as Record<string,string>)[name])
+  }
+  await page.getByRole('button',{name:'Управление тестом'}).click()
+  await response(()=>page.getByRole('button',{name:'Сбросить тест'}).click(),'/admin/game/belmor/test')
+  await shot('menu')
+  await page.getByRole('button',{name:'Начать главу'}).click()
+  for(const [width,height] of [[375,812],[390,844],[430,932],[768,1024],[820,1180],[1024,768],[1440,900],[844,390]]) {
+    await page.setViewportSize({width,height})
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    if(width===375)await shot('train-mobile')
+    if(width===820)await shot('train-tablet')
+  }
+  await page.setViewportSize({width:1280,height:720})
+  await shot('train')
+  for(const name of ['Билет','Ключ']) await object(name)
+  await shot('search')
+  for(const name of ['Газета','Дорожный футляр','Чужой конверт']) await object(name)
+  await page.getByLabel('Инвентарь').click()
+  await shot('inventory')
+  await page.getByRole('dialog').getByRole('button',{name:'Закрыть'}).click()
+  await item('Ключ');await object('Шкатулка с обрывками')
+  await shot('document')
+  for(const [i,t] of ['Для шкатулки:','вагон.','место.','багаж.'].entries()){
+    await page.getByRole('dialog').getByRole('button',{name:t,exact:true}).click()
+    await page.getByRole('dialog').getByRole('button',{name:'Место '+(i+1),exact:true}).click()
+  }
+  await response(()=>page.getByRole('button',{name:'Проверить сборку'}).click())
+  await page.getByLabel('Блокнот').click()
+  await shot('notebook')
+  await page.getByRole('dialog').getByRole('button',{name:'Закрыть'}).click()
+  await scene('Вокзал Бельмора')
+  for(const name of ['Лупа','Часы','Багажная бирка','Незнакомец']) await object(name)
+  await object('Пассажирка')
+  await response(()=>page.getByRole('dialog').getByRole('button',{name:/гранд-отель/}).click())
+  await object('Расписание');await page.getByRole('radio',{name:'Экспресс, 18:10'}).check()
+  await response(()=>page.getByRole('dialog').getByRole('button',{name:'Проверить',exact:true}).click())
+  await scene('Холл гранд-отеля');await object('Администратор')
+  await response(()=>page.getByRole('dialog').getByRole('button',{name:/оставил/}).click())
+  await item('Лупа');await object('Журнал регистрации')
+  await page.getByRole('dialog').locator('select').nth(0).selectOption({label:'№ 12 · В. Равель · издатель'})
+  await page.getByRole('dialog').locator('select').nth(1).selectOption({label:'№ 8 · К. Вальмон · актриса'})
+  await response(()=>page.getByRole('dialog').getByRole('button',{name:'Проверить',exact:true}).click())
+  await object('Конверты на стойке');await page.getByRole('radio',{name:'Красный'}).check()
+  await response(()=>page.getByRole('dialog').getByRole('button',{name:'Проверить',exact:true}).click())
+  await scene('Номер в отеле');await object('Приглашение');await object('Замок шкатулки')
+  await shot('lock')
+  await page.reload();await page.getByRole('button',{name:'Продолжить'}).click()
+  await expect(page.getByRole('dialog').getByRole('heading',{name:'Замок шкатулки'})).toBeVisible()
+  await page.getByLabel('Код',{exact:true}).fill('111')
+  await page.getByRole('button',{name:'Открыть замок'}).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+  await page.getByLabel('Код',{exact:true}).fill('247')
+  await response(()=>page.getByRole('button',{name:'Открыть замок'}).click())
+  await object('Записка коллекционера');await shot('cipher');await page.getByLabel('Расшифрованное слово').fill('VILLA')
+  await response(()=>page.getByRole('button',{name:'Прочитать записку'}).click())
+  await expect(page.getByRole('heading',{name:'Записка Верне'})).toBeVisible()
+  await page.getByRole('button',{name:'Убрать в блокнот'}).click()
+  await expect(page.getByRole('heading',{name:'До начала ужина'})).toBeVisible()
+  await shot('timer')
+  await page.getByRole('button',{name:'Управление тестом'}).click()
+  await response(()=>page.getByRole('button',{name:'Ускорить ожидание'}).click(),'/admin/game/belmor/test')
+  await expect(page.getByRole('heading',{name:'Глава завершена'})).toBeVisible()
+  await response(()=>page.getByRole('button',{name:'Отправиться на виллу'}).click())
+  await expect(page.getByRole('dialog').getByRole('heading',{name:'Путь на виллу'})).toBeVisible()
+  await shot('complete')
+  await page.getByRole('button',{name:'Вернуться к расследованию'}).click()
+  await expect(page.getByRole('button',{name:'Перечитать записку'})).toBeVisible()
+  await page.goto('/#admin')
+  await page.getByRole('button',{name:'Игровые истории',exact:true}).click()
+  await expect(page.getByLabel('Название главы')).toHaveValue('Прибытие в Бельмор')
+  await shot('editor')
+  const x=page.getByLabel('X',{exact:true})
+  const before=await x.inputValue()
+  await page.locator('.editor-picture').click({position:{x:40,y:40}})
+  await expect(x).not.toHaveValue(before)
+})
