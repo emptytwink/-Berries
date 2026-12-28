@@ -4,6 +4,8 @@ from app.game_content import CONTENT, Chapter
 from app.game_engine import validate_chapter
 
 BASE="/api/v1/game/belmor"
+NOTE_ORDER=["Для шкатулки нужны","три дорожных числа.","Сначала найди","номер вагона,",
+            "затем найди","номер места,","а последним возьми","номер багажа."]
 
 def test_chapter_map_shows_planned_chapters_without_unlocking_them(seed):
     public=client_for(1).get(BASE).json()
@@ -36,18 +38,18 @@ class Player:
 def through_train(p):
     p.scene("train")
     for i in ("ticket","key","paper","case","envelope"): p.click(i)
-    p.solve("assemble",["Для шкатулки:","вагон.","место.","багаж."],item="key")
+    p.solve("assemble",NOTE_ORDER,item="key")
     p.scene("station")
 
 def through_hotel(p):
     through_train(p)
     for i in ("glass","clock","tag","stranger"): p.click(i)
     p.click("klara");p.ok("talk","klara",choice="hello")
-    p.solve("schedule","Экспресс, 18:10")
+    p.solve("schedule",["17:55","Экспресс","15"])
     p.scene("hotel")
     p.click("laurent");p.ok("talk","laurent",choice="letter")
-    p.solve("ledger",["№ 12 · В. Равель · издатель","№ 8 · К. Вальмон · актриса"],item="glass")
-    p.solve("envelopes","Красный")
+    p.solve("ledger",["№ 12 · В. Равель","№ 8 · К. Вальмон","№ 5 · А. Моро"],item="glass")
+    p.solve("envelopes","Зелёный")
     p.scene("room")
 
 def test_full_chapter_rewards_timer_and_restore(seed,monkeypatch):
@@ -79,6 +81,9 @@ def test_full_chapter_rewards_timer_and_restore(seed,monkeypatch):
     monkeypatch.setattr(game_engine,"time",SimpleNamespace(time=lambda:future))
     restored=Player(c)
     restored.click("secret")
+    receipt=next(o for o in restored.game["scene"]["objects"] if o["id"]=="secret")
+    assert "Сначала прибыл издатель" in receipt["detail_text"]
+    assert restored.game["guide"]["id"]=="chronology"
     restored.solve("chronology",["Прибыл издатель","Прибыла актриса","Лоран получил письмо","Передан ключ"])
     assert restored.game["stars"]==[0,1,2] and restored.game["earned"]==40
     restored.scene("train");restored.click("ticket");restored.scene("room")
@@ -216,7 +221,7 @@ def test_legacy_edited_chapter_upgrade_preserves_content():
 
 def test_guided_world_route_and_optional_discovery(seed):
     p=Player(client_for(1))
-    assert p.game["guide"]["target"]=="envelope"
+    assert p.game["guide"]["target"]=="train-table"
     first=p.ok("guide_hint","envelope")["message"]
     second=p.ok("guide_hint","envelope")["message"]
     third=p.ok("guide_hint","envelope")["message"]
@@ -228,19 +233,99 @@ def test_guided_world_route_and_optional_discovery(seed):
     assert p.action("interact","train-exit").status_code==403
     p.click("key");p.click("train-table")
     assert p.action("interact","assemble",item="paper").status_code==400
-    p.solve("assemble",["Для шкатулки:","вагон.","место.","багаж."],item="key")
+    p.solve("assemble",NOTE_ORDER,item="key")
     assert p.game["focus"] is None and p.game["guide"]["target"]=="train-exit"
+    exit_action=next(o for o in p.game["scene"]["objects"] if o["id"]=="train-exit")
+    assert exit_action["label"]=="Выйти на платформу"
+    assert exit_action["portrait_hud"] and exit_action["landscape_hud"]
     p.click("train-exit")
     p.click("clock");p.click("klara");p.ok("talk","klara",choice="hello")
-    p.solve("schedule","Экспресс, 18:10")
+    p.solve("schedule",["17:55","Экспресс","15"])
     # Optional station observations do not block travel.
     p.click("station-exit");p.click("laurent");p.ok("talk","laurent",choice="letter")
     assert p.game["guide"]["target"]=="hotel-station"
     p.click("hotel-station");p.click("glass");p.click("tag");p.click("station-exit")
-    p.click("hotel-counter");p.solve("ledger",["№ 12 · В. Равель · издатель","№ 8 · К. Вальмон · актриса"],item="glass")
-    p.click("hotel-counter");p.solve("envelopes","Красный")
+    p.click("hotel-counter");p.solve("ledger",["№ 12 · В. Равель","№ 8 · К. Вальмон","№ 5 · А. Моро"],item="glass")
+    p.click("hotel-counter");p.solve("envelopes","Зелёный")
     p.click("hotel-stairs");p.click("room-desk");p.click("roomletter")
     p.solve("lock","247");p.solve("cipher","VILLA")
     assert p.game["stars"]==[0] and p.game["guide"]["waiting"]
     p.ok("dismiss_tip","inventory")
     assert "inventory" in Player(p.client).game["learned"]
+
+def test_guidance_follows_current_scene_and_closeup(seed):
+    p=Player(client_for(1))
+    assert p.game["guide"]["target"]=="train-table"
+    assert p.game["guide"]["scene"]=="train"
+    p.click("train-table")
+    assert p.game["guide"]["target"]=="envelope"
+    p.ok("close_focus")
+    p.click("case")
+    # A player can open a different close-up and still get a local way back.
+    p.click("train-table")
+    p.ok("close_focus")
+    for obj in ("envelope","ticket"):
+        p.click("train-table");p.click(obj)
+    p.click("key");p.click("train-table")
+    p.solve("assemble",NOTE_ORDER,item="key")
+    assert p.game["guide"]["target"]=="train-exit"
+    assert "поезда" in p.game["guide"]["goal"]
+    assert "поезда" in p.ok("guide_hint",p.game["guide"]["id"])["message"]
+    p.click("train-exit")
+    assert p.game["guide"]["scene"]=="station"
+    for obj in ("clock","klara"):
+        p.click(obj)
+    p.ok("talk","klara",choice="hello")
+    p.solve("schedule",["17:55","Экспресс","15"])
+    assert p.game["guide"]["target"]=="glass"
+    p.click("glass");p.click("tag")
+    assert p.game["guide"]["target"]=="station-exit"
+    assert "отелю" in p.game["guide"]["goal"]
+    p.click("station-exit")
+    p.click("laurent");p.ok("talk","laurent",choice="letter")
+    p.click("hotel-counter")
+    p.solve("ledger",["№ 12 · В. Равель","№ 8 · К. Вальмон","№ 5 · А. Моро"],item="glass")
+    p.click("hotel-counter");p.solve("envelopes","Зелёный")
+    assert p.game["guide"]["target"]=="hotel-stairs"
+    assert "номер" in p.game["guide"]["goal"]
+    p.click("hotel-stairs")
+    assert p.game["guide"]["target"]=="room-desk"
+
+def test_default_note_upgrade_preserves_custom_content():
+    from app.game_content import LEGACY_ASSEMBLE, upgrade_exploration
+    old=CONTENT.model_copy(deep=True)
+    index=next(i for i,p in enumerate(old.puzzles) if p.id=="assemble")
+    old.puzzles[index]=LEGACY_ASSEMBLE.model_copy(deep=True)
+    upgraded=upgrade_exploration(old)
+    assert len(upgraded.puzzles[index].answer)==8
+    assert len(old.puzzles[index].answer)==4
+    old.puzzles[index].prompt="Авторская записка"
+    assert upgrade_exploration(old).puzzles[index].prompt=="Авторская записка"
+
+def test_harder_puzzles_upgrade_only_default_content():
+    from app.game_content import LEGACY_SCHEDULE, LEGACY_LEDGER, LEGACY_ENVELOPES, upgrade_exploration
+    old=CONTENT.model_copy(deep=True)
+    legacy=[LEGACY_SCHEDULE,LEGACY_LEDGER,LEGACY_ENVELOPES]
+    for previous in legacy:
+        i=next(i for i,p in enumerate(old.puzzles) if p.id==previous.id)
+        old.puzzles[i]=previous.model_copy(deep=True)
+    upgraded=upgrade_exploration(old)
+    for previous in legacy:
+        assert next(p for p in upgraded.puzzles if p.id==previous.id)==next(p for p in CONTENT.puzzles if p.id==previous.id)
+    old.puzzles[i].prompt="Авторская загадка"
+    assert next(p for p in upgrade_exploration(old).puzzles if p.id==previous.id).prompt=="Авторская загадка"
+
+def test_envelope_statements_have_one_solution():
+    from app.game_engine import correct
+    p=next(p for p in CONTENT.puzzles if p.id=="envelopes")
+    counts=[sum((c=="Синий",c=="Зелёный",c not in ("Красный","Зелёный"),c in ("Синий","Зелёный")))
+            for c in p.options]
+    assert counts==[0,3,2,1]
+    assert [c for c,n in zip(p.options,counts) if n==2 and correct(p,c)]==["Зелёный"]
+
+def test_schedule_requires_all_three_answers():
+    from app.game_engine import correct
+    p=next(p for p in CONTENT.puzzles if p.id=="schedule")
+    assert correct(p,["17:55","Экспресс","15"])
+    for wrong in (["18:00","Экспресс","10"],["17:55","Почтовый","30"],["17:55","Экспресс","10"]):
+        assert not correct(p,wrong)

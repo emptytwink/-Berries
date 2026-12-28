@@ -1,7 +1,23 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Page, type Locator } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+export async function solvePlatformSchedule(dialog:Locator) {
+  await dialog.getByRole('button',{name:'Убавить 5 минут'}).click()
+  await expect(dialog.locator('output')).toHaveText('17:55')
+  await dialog.getByRole('radio',{name:'Экспресс',exact:true}).check()
+  await dialog.getByLabel('3. Сколько минут до прибытия?').fill('15')
+  await dialog.getByRole('button',{name:'Проверить',exact:true}).click()
+}
+
+export async function solveGuestLedger(dialog:Locator) {
+  for(const [i,entry] of ['№ 12 · В. Равель','№ 8 · К. Вальмон','№ 5 · А. Моро'].entries()){
+    await dialog.getByRole('button',{name:entry,exact:true}).click()
+    await dialog.getByRole('button',{name:'Место '+(i+1),exact:true}).click()
+  }
+  await dialog.getByRole('button',{name:'Проверить',exact:true}).click()
+}
 
 export async function startGame(page:Page) {
   await page.goto('/#home')
@@ -36,7 +52,7 @@ export async function startGame(page:Page) {
 export async function world(page:Page,touch=process.env.GAME_TOUCH==='1') {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-busy','false')
-  const marker=page.locator('[data-guide-target="true"]')
+  const marker=page.locator('[data-next-object="true"]')
   await expect(marker).toBeVisible()
   const box=await marker.boundingBox()
   if(!box)throw Error('Нет указателя цели')
@@ -52,7 +68,7 @@ export async function shot(page:Page,name:string) {
     '07-station':'Вокзал Бельмора','10-hotel':'Холл гранд-отеля','13-room':'Номер в отеле'}
   const dialogs:Record<string,string>={'04-envelope':'Чужой конверт','05-inventory':'Инвентарь',
     '05a-photo':'Фотография Ривьеры','06-note':'Разорванная записка','08-dialogue':'Пассажирка',
-    '09-schedule':'Расписание поездов','11-ledger':'Имена в журнале','12-envelopes':'Три конверта',
+    '09-schedule':'Расписание поездов','11-ledger':'Имена в журнале','12-envelopes':'Четыре конверта',
     '14-lock':'Замок шкатулки','15-cipher':'Шифр Верне','17-chronology':'Хронология гостей','18-complete':'Путь на виллу',
     '04a-letter-open':'Чужой конверт','04b-ticket':'Билет'}
   if(scenes[name])await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-label','Сцена: '+scenes[name])

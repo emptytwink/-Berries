@@ -223,3 +223,9 @@ input:not([type=checkbox]):not([type=file]),select,textarea {border:1px solid #d
   .wheel-embedded .wheel-controls {width:100%}
   .wheel-embedded .wheel-stage:before {left:50%;top:105px;transform:translate(-50%,-50%);width:230px}
 }
+@media(max-width:360px) {
+  .top-inner {padding-inline:10px;column-gap:5px;grid-template-columns:minmax(0,1fr) auto}
+  .brand {font-size:22px}
+  .header-actions {gap:4px}
+  .balance {padding-inline:6px}
+}

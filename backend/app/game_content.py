@@ -47,11 +47,12 @@ class Scene(Strict):
 
 class Puzzle(Strict):
     id: str
-    kind: Literal["order","code","choice","match","cipher","photo"]
+    kind: Literal["order","code","choice","match","cipher","photo","timetable"]
     title: str
     prompt: str
     options: list[str] = []
     rows: list[str] = []
+    evidence: list[str] = []
     answer: str | list[str]
     hints: list[str]
     error_message: str = "Пока не сходится. Проверь улики и попробуй ещё раз."
@@ -119,6 +120,32 @@ def scene(id,title,objects,requires=()):
 def puzzle(id,kind,title,prompt,answer,hints,**kw):
     return dict(id=id,kind=kind,title=title,prompt=prompt,answer=answer,hints=hints,**kw)
 
+LEGACY_SCHEDULE = Puzzle.model_validate(puzzle(
+    "schedule","choice","Расписание поездов","Какой поезд с побережья ещё только прибудет, когда часы показывают 18:00?",
+    "Экспресс, 18:10",["Сравни время с часами.","Местный уже прибыл в 17:50.","Ищи экспресс с прибытием позже 18:00."],
+    options=["Местный, 17:50","Экспресс, 18:10","Оба уже прибыли"]))
+LEGACY_LEDGER = Puzzle.model_validate(puzzle(
+    "ledger","match","Имена в журнале","Сопоставь гостей с записями. Профессии и инициалы помогают узнать псевдоним.",
+    ["№ 12 · В. Равель · издатель","№ 8 · К. Вальмон · актриса"],
+    ["Сравни профессии с биркой и словами Лорана.","Издатель Рено использует те же инициалы, что Равель.","Актриса — № 8, издатель — другая запись."],
+    rows=["Виктор Рено","Клара Вальмон"],options=["№ 8 · К. Вальмон · актриса","№ 12 · В. Равель · издатель"]))
+LEGACY_ENVELOPES = Puzzle.model_validate(puzzle(
+    "envelopes","choice","Три конверта","Красный: «Приглашение в синем». Синий: «Приглашение не в красном». Зелёный: «Приглашение не в синем». Истинна ровно одна надпись. Где приглашение?",
+    "Красный",["Проверь каждое предположение.","Посчитай истинные надписи для синего и зелёного.",
+               "У синего и зелёного предположений по две истинные надписи."],
+    options=["Красный","Синий","Зелёный"],
+    error_message="Проверь, сколько надписей окажутся истинными при выбранном конверте."))
+
+LEGACY_ASSEMBLE = Puzzle.model_validate(puzzle(
+    "assemble","order","Разорванная записка","Собери фрагменты слева направо.",
+    ["Для шкатулки:","вагон.","место.","багаж."],
+    ["Прочитай начало фразы.","После названия шкатулки идут три дорожные подсказки.","Начни с «Для шкатулки:», затем вагон, место, багаж."],
+    options=["место.","Для шкатулки:","багаж.","вагон."]))
+ASSEMBLE_PARTS = [
+    "Для шкатулки нужны", "три дорожных числа.", "Сначала найди", "номер вагона,",
+    "затем найди", "номер места,", "а последним возьми", "номер багажа.",
+]
+
 CONTENT = Chapter.model_validate(dict(
     id="belmor-1",story="Убийство на Ривьере",title="Прибытие в Бельмор",
     description="1932 год. На Французской Ривьере тебя ждёт закрытый ужин у коллекционера Артура Верне. В дороге чужой конверт меняет планы.",
@@ -133,10 +160,10 @@ CONTENT = Chapter.model_validate(dict(
         "invitation":{"name":"Приглашение Верне","description":"Личное приглашение на закрытый ужин на вилле Верне."}
     },
     notes={
-        "route":"На обрывке записки: «Для шкатулки: вагон. Место. Багаж». Номер багажа узнаю на станции.",
+        "route":"В записке для шкатулки указаны три числа по порядку. Вагон, место и багаж. Номер багажа узнаю на станции.",
         "station":"На вокзале незнакомец в тёмном пальто наблюдал за мной и исчез в толпе.",
         "klara":"Клара Вальмон, актриса. Гранд-отель находится у набережной, напротив вокзала.",
-        "schedule":"Расписание: местный прибывает в 17:50, экспресс с побережья — в 18:10. Часы на платформе показывали 18:00.",
+        "schedule":"Часы на платформе показывали 18:00 и спешили на 5 минут. В расписании местный в 17:50, экспресс в 18:10, почтовый в 18:25.",
         "laurent":"Мсье Лоран, администратор. Верне уже спрашивал о моём приезде.",
         "register":"В журнале: № 8 — К. Вальмон, актриса. № 12 — В. Равель, издатель. На бирке издателя стоит имя В. Рено.",
         "secret":"В кармане чемодана лежит копия квитанции. Сначала прибыл издатель, затем актриса. Лоран получил письмо после их приезда, а ключ от номера передал последним.",
@@ -156,7 +183,7 @@ CONTENT = Chapter.model_validate(dict(
         ]),"search":{"ticket":"Билет","key":"Ключ","paper":"Газета","case":"Дорожный футляр","envelope":"Конверт"}},
         {**scene("station","Вокзал Бельмора",[
             obj("glass","Лупа",(.21,.80,.13,.09),"pick",grants=["i:glass"]),
-            obj("clock","Часы",(.78,.08,.10,.16),message="Часы показывают 18:00. В расписании местный в 17:50, экспресс с побережья в 18:10.",grants=["n:schedule"]),
+            obj("clock","Часы",(.78,.08,.10,.16),message="Часы показывают 18:00. Табличка предупреждает, что они спешат на 5 минут.",grants=["n:schedule"]),
             obj("tag","Багажная бирка",(.76,.62,.06,.12),"pick",grants=["i:tag"]),
             obj("stranger","Незнакомец",(.85,.35,.055,.18),message="Он смотрел прямо на меня. Теперь в толпе его уже нет.",grants=["n:station"]),
             obj("klara","Пассажирка",(.21,.32,.06,.35),"talk",choices=[
@@ -194,25 +221,37 @@ CONTENT = Chapter.model_validate(dict(
              description="Сопоставь события из квитанции.",reward_star=2)
     ],
     puzzles=[
-        puzzle("assemble","order","Разорванная записка","Собери фрагменты слева направо.",
-            ["Для шкатулки:","вагон.","место.","багаж."],
-            ["Прочитай начало фразы.","После названия шкатулки идут три дорожные подсказки.","Начни с «Для шкатулки:», затем вагон, место, багаж."],
-            options=["место.","Для шкатулки:","багаж.","вагон."]),
-        puzzle("schedule","choice","Расписание поездов","Какой поезд с побережья ещё только прибудет, когда часы показывают 18:00?",
-            "Экспресс, 18:10",["Сравни время с часами.","Местный уже прибыл в 17:50.","Ищи экспресс с прибытием позже 18:00."],
-            options=["Местный, 17:50","Экспресс, 18:10","Оба уже прибыли"]),
-        puzzle("ledger","match","Имена в журнале","Сопоставь гостей с записями. Профессии и инициалы помогают узнать псевдоним.",
-            ["№ 12 · В. Равель · издатель","№ 8 · К. Вальмон · актриса"],
-            ["Сравни профессии с биркой и словами Лорана.","Издатель Рено использует те же инициалы, что Равель.","Актриса — № 8, издатель — другая запись."],
-            rows=["Виктор Рено","Клара Вальмон"],options=["№ 8 · К. Вальмон · актриса","№ 12 · В. Равель · издатель"]),
-        puzzle("envelopes","choice","Три конверта","Красный: «Приглашение в синем». Синий: «Приглашение не в красном». Зелёный: «Приглашение не в синем». Истинна ровно одна надпись. Где приглашение?",
-            "Красный",["Проверь каждое предположение.","Посчитай истинные надписи для синего и зелёного.","У синего и зелёного предположений по две истинные надписи."],
-            options=["Красный","Синий","Зелёный"],
+        puzzle("assemble","order","Разорванная записка","Восстанови записку из восьми обрывков. Читай строки слева направо.",
+            ASSEMBLE_PARTS,
+            ["Найди начало фразы про шкатулку.","После общей подсказки идут три дорожных числа.",
+             "Соедини «Сначала найди» с упоминанием вагона. Затем восстанови оставшиеся фразы."],
+            options=[ASSEMBLE_PARTS[i] for i in (5,2,7,0,4,1,6,3)]),
+        puzzle("schedule","timetable","Расписание поездов","Сверь часы с табличкой, найди ближайшее прибытие и вычисли время ожидания.",
+            ["17:55","Экспресс","15"],
+            ["Часы спешат. Отними 5 минут от показания циферблата.","Местный уже прибыл в 17:50. Сравни оставшиеся рейсы с точным временем.",
+             "От 17:55 до 18:10 проходит 15 минут."],
+            evidence=["Часы на платформе спешат на 5 минут."],
+            options=["Местный, 17:50","Экспресс, 18:10","Почтовый, 18:25"]),
+        puzzle("ledger","match","Имена в журнале","По записям Лорана определи номера гостей. Одна строка журнала лишняя.",
+            ["№ 12 · В. Равель","№ 8 · К. Вальмон","№ 5 · А. Моро"],
+            ["Актриса сохранила фамилию.","У издателя номер на четыре больше номера актрисы.",
+             "Коллекционер занял самый маленький номер. Актриса — № 8, издатель — № 12."],
+            rows=["Виктор Рено · издатель","Клара Вальмон · актриса","Анри Морель · коллекционер"],
+            options=["№ 10 · А. Монтель","№ 8 · К. Вальмон","№ 5 · А. Моро","№ 12 · В. Равель"],
+            evidence=["Актриса записалась под своей фамилией.","Номер издателя на четыре больше номера актрисы.",
+                      "У коллекционера самый маленький номер на этой странице."]),
+        puzzle("envelopes","choice","Четыре конверта","Ровно две надписи правдивы. Проверь каждое предположение и найди приглашение.",
+            "Зелёный",["Проверяй надписи всех четырёх конвертов для каждого цвета.",
+             "Если приглашение в синем, правдивых надписей три.",
+             "Если приглашение в зелёном, правдивы синяя и золотая надписи."],
+            options=["Красный","Синий","Зелёный","Золотой"],
+            evidence=["Приглашение в синем.","Приглашение в зелёном.",
+                      "Приглашение не в красном и не в зелёном.","Приглашение в синем или зелёном."],
             error_message="Проверь, сколько надписей окажутся истинными при выбранном конверте."),
         puzzle("lock","code","Замок шкатулки","Введи код. Порядок указан в восстановленной записке.",
             "247",["Понадобятся три дорожные цифры.","Посмотри билет и багажную бирку.","Вагон 2, место 4, багаж 7."],
             options=["Вагон 2","Место 4","Багаж № 7"]),
-        puzzle("cipher","cipher","Шифр Верне","YLOOD. Каждая буква сделала три шага вперёд по алфавиту. Поверни кольцо назад или введи расшифрованное слово.",
+        puzzle("cipher","cipher","Шифр Верне","YLOOD. Каждая буква сделала три шага вперёд по алфавиту. Поверни внутреннее кольцо по часовой стрелке на три деления или введи слово.",
             "VILLA",["Сдвинь каждую букву назад.","Y превращается в V, если отступить на три.","Получится название места встречи на французской вилле."],
             options=["ABCDEFGHIJKLMNOPQRSTUVWXYZ"]),
         puzzle("chronology","order","Хронология гостей","По квитанции восстанови последовательность событий.",
@@ -241,7 +280,7 @@ def configure_exploration(ch):
             if o.id in parents: o.parent=parents[o.id]
             if o.id in {"ticket","key","paper","case","envelope","roomletter","ledger","clock","tag","glass"}:
                 o.detail=True
-    add("train",id="train-exit",label="Дверь на платформу",rect=(.94,.27,.055,.32),
+    add("train",id="train-exit",label="Выйти на платформу",rect=(.94,.27,.055,.32),
         kind="travel",destination="station")
     add("station",id="station-exit",label="Выход к гранд-отелю",rect=(.87,.27,.11,.18),
         kind="travel",destination="hotel")
@@ -323,8 +362,9 @@ def configure_story(ch):
              ["Буквы сдвинуты по алфавиту.","Верни каждую букву назад на три шага.","Поверни внутреннее кольцо на три шага назад."]),
         step("secret","room","secret","Проверь чемодан, когда Лоран найдёт квитанцию.","f:secret",
              ["Лоран проверяет архив.","Когда квитанция найдётся, осмотри чемодан.","Нажми на карман чемодана внизу слева."],True),
-        step("chronology","room","chronology","Восстанови события по квитанции.","p:chronology",
-             ["Квитанция хранит порядок событий.","Сверь запись в блокноте.","Нажми на отметку сверки у стола и расставь события."],True),
+        step("chronology","room","chronology","Расставь события из квитанции по порядку.","p:chronology",
+             ["Порядок событий записан в квитанции.","Нажми «Восстановить хронологию» под целью.",
+              "В окне хронологии можно снова открыть квитанцию и расставить события."],True),
     ]
     ch.exploration_version=2
     return ch
@@ -370,6 +410,39 @@ def _upgrade_exploration_v1(ch):
     return ch
 
 def upgrade_exploration(ch):
+    # Upgrade only the unchanged default puzzle in saved editions. Custom
+    # puzzles and all player progress remain intact.
+    replacements={p.id:p for p in (LEGACY_SCHEDULE,LEGACY_LEDGER,LEGACY_ENVELOPES)}
+    guide=next((g for g in ch.guides if g.id=="chronology"),None)
+    if (ch.id==CONTENT.id and guide and guide.goal=="Восстанови события по квитанции."
+            and guide.hints==["Квитанция хранит порядок событий.","Сверь запись в блокноте.",
+                              "Нажми на отметку сверки у стола и расставь события."]):
+        ch=ch.model_copy(deep=True)
+        guide=next(g for g in ch.guides if g.id=="chronology")
+        default=next(g for g in CONTENT.guides if g.id=="chronology")
+        guide.goal=default.goal
+        guide.hints=list(default.hints)
+    if ch.id==CONTENT.id and any(p.id in replacements and p==replacements[p.id] for p in ch.puzzles):
+        ch=ch.model_copy(deep=True)
+        for i,p in enumerate(ch.puzzles):
+            if p.id in replacements and p==replacements[p.id]:
+                ch.puzzles[i]=next(n for n in CONTENT.puzzles if n.id==p.id).model_copy(deep=True)
+        clock=next((o for s in ch.scenes for o in s.objects if o.id=="clock"),None)
+        if clock and clock.message=="Часы показывают 18:00. В расписании местный в 17:50, экспресс с побережья в 18:10.":
+            clock.message=next(o.message for s in CONTENT.scenes for o in s.objects if o.id=="clock")
+        if ch.notes.get("schedule")=="Расписание: местный прибывает в 17:50, экспресс с побережья — в 18:10. Часы на платформе показывали 18:00.":
+            ch.notes["schedule"]="Часы на платформе показывали 18:00 и спешили на 5 минут. В расписании местный в 17:50, экспресс в 18:10, почтовый в 18:25."
+    old=next((p for p in ch.puzzles if p.id=="assemble"),None)
+    if ch.id==CONTENT.id and old==LEGACY_ASSEMBLE:
+        ch=ch.model_copy(deep=True)
+        i=next(i for i,p in enumerate(ch.puzzles) if p.id=="assemble")
+        ch.puzzles[i]=next(p for p in CONTENT.puzzles if p.id=="assemble").model_copy(deep=True)
+        if ch.notes.get("route")=="На обрывке записки: «Для шкатулки: вагон. Место. Багаж». Номер багажа узнаю на станции.":
+            ch.notes["route"]=CONTENT.notes["route"]
+    cipher=next((p for p in ch.puzzles if p.id=="cipher"),None)
+    if ch.id==CONTENT.id and cipher and cipher.prompt=="YLOOD. Каждая буква сделала три шага вперёд по алфавиту. Поверни кольцо назад или введи расшифрованное слово.":
+        ch=ch.model_copy(deep=True)
+        next(p for p in ch.puzzles if p.id=="cipher").prompt=next(p for p in CONTENT.puzzles if p.id=="cipher").prompt
     ch=_upgrade_exploration_v1(ch)
     if ch.exploration_version>=2: return ch
     original={s.id:s for s in CONTENT.scenes}
@@ -425,6 +498,8 @@ BELMOR_DRAFT_MAP = [
 # within each image, while the original scene rectangles remain unchanged.
 TRAIN_VISUALS = {
     "portrait": "/game-train-portrait-v1.webp",
+    "landscape_hud": {"train-exit"},
+    "portrait_hud": {"train-exit"},
     "focus_images": {"train-table": "/game-train-table-v1.webp"},
     "portrait_focus_images": {"train-table": "/game-train-table-portrait-v1.webp"},
     "portrait_rects": {
@@ -437,7 +512,7 @@ TRAIN_VISUALS = {
     },
     "portrait_view_rects": {
         "assemble": (.12,.26,.26,.14), "envelope": (.40,.36,.42,.16),
-        "ticket": (.05,.54,.43,.15), "paper": (.43,.54,.53,.33),
+        "ticket": (.05,.54,.42,.15), "paper": (.47,.54,.49,.33),
     },
 }
 
@@ -447,15 +522,17 @@ SCENE_VISUALS = {
     "train": TRAIN_VISUALS,
     "station": {
         "portrait": "/game-station-portrait-v1.webp",
+        "landscape_rects": {"station-train": (.14,.26,.07,.29)},
         "portrait_rects": {
             "glass": (.20,.79,.20,.055), "clock": (.66,.10,.20,.14),
             "schedule": (.66,.10,.20,.14), "tag": (.65,.63,.08,.08),
             "stranger": (.83,.365,.10,.13), "klara": (.17,.33,.13,.32),
-            "station-exit": (.82,.28,.16,.12), "station-train": (0,.24,.14,.36),
+            "station-exit": (.77,.23,.19,.12), "station-train": (0,.24,.14,.36),
         },
     },
     "hotel": {
         "portrait": "/game-hotel-portrait-v1.webp",
+        "landscape_hud": {"hotel-station"}, "portrait_hud": {"hotel-station"},
         "portrait_focus_images": {"hotel-counter": "/game-hotel-counter-portrait-v1.webp"},
         "portrait_rects": {
             "laurent": (.48,.19,.27,.25), "hotel-counter": (.04,.43,.92,.10),
@@ -467,6 +544,8 @@ SCENE_VISUALS = {
     },
     "room": {
         "portrait": "/game-room-portrait-v1.webp",
+        "landscape_hud": {"room-exit"},
+        "landscape_rects": {"cipher": (.62,.46,.095,.105), "drawer": (.50,.58,.055,.07)},
         "portrait_focus_images": {"room-desk": "/game-room-desk-portrait-v1.webp"},
         "portrait_rects": {
             "room-desk": (.15,.36,.83,.20), "secret": (0,.57,.27,.25),

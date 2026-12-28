@@ -29,8 +29,8 @@ export function portraitRect(rect:Rect):Rect {
   return [clamp(x+w/2-width/2,0,1-width),clamp(y+h/2-height/2,0,1-height),width,height]
 }
 
-export function SceneViewer({scene,focus,guideTarget,onObject,busy,onPan}:{scene:GameState['scene'];focus:string|null;
-  guideTarget:string|null;onObject:(o:GameObject)=>void;busy:boolean;onPan:()=>void}) {
+export function SceneViewer({scene,focus,guideTarget,nextTarget,onObject,busy,onPan}:{scene:GameState['scene'];focus:string|null;
+  guideTarget:string|null;nextTarget:string|null;onObject:(o:GameObject)=>void;busy:boolean;onPan:()=>void}) {
   const [camera,setCamera]=useState<Camera>({x:.5,y:.5,zoom:1})
   const cameraRef=useRef(camera)
   const [ratio,setRatio]=useState(1.5),[size,setSize]=useState(()=>({w:window.innerWidth,h:window.innerHeight}))
@@ -49,33 +49,53 @@ export function SceneViewer({scene,focus,guideTarget,onObject,busy,onPan}:{scene
   const crop=separate||portrait?whole:focused?.focus_rect||whole
   const [cx,cy,cw,ch]=crop
   const visible=scene.objects.filter(o=>(focus?o.parent===focus:!o.parent)
-    &&(!o.done||['talk','focus','travel'].includes(o.kind)))
+    &&(!o.done||['talk','focus','travel'].includes(o.kind))
+    &&!(upright?o.portrait_hud:o.landscape_hud))
   const rectFor=(o:GameObject)=>portraitFocus?(o.portrait_view_rect||o.view_rect||o.rect):separate?(o.view_rect||o.rect):portrait?(o.portrait_rect||o.rect):o.rect
-  const target=scene.objects.find(o=>o.id===guideTarget)
-  const mark=target&&(target.parent===(focus||'')?target:
-    !focus&&target.parent?visible.find(o=>o.id===target.parent):undefined)
+  const visibleTarget=(id:string|null)=>{
+    const target=scene.objects.find(o=>o.id===id)
+    return target&&(target.parent===(focus||'')?target:
+      !focus&&target.parent?visible.find(o=>o.id===target.parent):undefined)
+  }
+  const mark=visibleTarget(guideTarget),next=visibleTarget(nextTarget)
 
-  // Fit the complete scene first. The stage stays fixed while its image is enlarged.
+  // Fill the viewport as far as the visible objects allow. Any remaining
+  // space uses the same scene as a soft background.
   const aspect=(portrait||portraitFocus?2/3:separate?1.5:ratio)*cw/ch
-  const sideWidth=size.w>=650&&size.h<=600&&size.w>size.h?Math.min(240,Math.max(170,size.w*.26)):0
-  const reserveY=!sideWidth&&size.w>size.h?148:0
-  const stageWidth=Math.max(1,Math.min(size.w-sideWidth,(size.h-(portrait||portraitFocus?180:reserveY))*aspect))
-  const stageHeight=stageWidth/aspect
-  const width=stageWidth*camera.zoom,height=stageHeight*camera.zoom
-  const left=clamp(stageWidth/2-camera.x*width,stageWidth-width,0)
-  const top=clamp(stageHeight/2-camera.y*height,stageHeight-height,0)
+  const stageWidth=Math.max(1,size.w),stageHeight=Math.max(1,size.h)
+  const bounds=visible.map(o=>{
+    const [x,y,w,h]=rectFor(o)
+    return [clamp((x-cx)/cw,0,1),clamp((y-cy)/ch,0,1),
+      clamp((x+w-cx)/cw,0,1),clamp((y+h-cy)/ch,0,1)]
+  }).filter(([x,y,r,b])=>r>x&&b>y)
+  const minX=bounds.length?Math.min(...bounds.map(b=>b[0])):0
+  const minY=bounds.length?Math.min(...bounds.map(b=>b[1])):0
+  const maxX=bounds.length?Math.max(...bounds.map(b=>b[2])):1
+  const maxY=bounds.length?Math.max(...bounds.map(b=>b[3])):1
+  const coverWidth=Math.max(stageWidth,stageHeight*aspect)
+  const baseWidth=Math.min(coverWidth,stageWidth/Math.max(.01,maxX-minX),
+    stageHeight*aspect/Math.max(.01,maxY-minY))
+  const baseHeight=baseWidth/aspect
+  const baseLeft=baseWidth<=stageWidth?(stageWidth-baseWidth)/2:
+    clamp((stageWidth-baseWidth)/2,-minX*baseWidth,stageWidth-maxX*baseWidth)
+  const baseTop=baseHeight<=stageHeight?(stageHeight-baseHeight)/2:
+    clamp((stageHeight-baseHeight)/2,-minY*baseHeight,stageHeight-maxY*baseHeight)
+  function geometry(c:Camera) {
+    if(c.zoom===1)return {w:baseWidth,h:baseHeight,l:baseLeft,t:baseTop}
+    const w=baseWidth*c.zoom,h=baseHeight*c.zoom
+    const l=w<=stageWidth?(stageWidth-w)/2:clamp(stageWidth/2-c.x*w,stageWidth-w,0)
+    const t=h<=stageHeight?(stageHeight-h)/2:clamp(stageHeight/2-c.y*h,stageHeight-h,0)
+    return {w,h,l,t}
+  }
+  const {w:width,h:height,l:left,t:top}=geometry(camera)
 
   function update(next:Camera) {
     const zoom=clamp(next.zoom,1,3)
     const value=zoom===1?{x:.5,y:.5,zoom}:{
-      x:clamp(next.x,1/(2*zoom),1-1/(2*zoom)),
-      y:clamp(next.y,1/(2*zoom),1-1/(2*zoom)),zoom
+      x:baseWidth*zoom<=stageWidth ? .5 : clamp(next.x,stageWidth/(2*baseWidth*zoom),1-stageWidth/(2*baseWidth*zoom)),
+      y:baseHeight*zoom<=stageHeight ? .5 : clamp(next.y,stageHeight/(2*baseHeight*zoom),1-stageHeight/(2*baseHeight*zoom)),zoom
     }
     cameraRef.current=value;setCamera(value)
-  }
-  function geometry(c:Camera) {
-    const w=stageWidth*c.zoom,h=stageHeight*c.zoom
-    return {w,h,l:clamp(stageWidth/2-c.x*w,stageWidth-w,0),t:clamp(stageHeight/2-c.y*h,stageHeight-h,0)}
   }
   function local(x:number,y:number):Point {
     const r=stage.current!.getBoundingClientRect()
@@ -86,9 +106,9 @@ export function SceneViewer({scene,focus,guideTarget,onObject,busy,onPan}:{scene
     return {x:(p.x-g.l)/g.w,y:(p.y-g.t)/g.h}
   }
   function zoomAt(zoom:number,anchor:Point,content:Point) {
-    const z=clamp(zoom,1,3),w=stageWidth*z,h=stageHeight*z
-    const l=clamp(anchor.x-content.x*w,stageWidth-w,0)
-    const t=clamp(anchor.y-content.y*h,stageHeight-h,0)
+    const z=clamp(zoom,1,3),w=baseWidth*z,h=baseHeight*z
+    const l=w<=stageWidth?(stageWidth-w)/2:clamp(anchor.x-content.x*w,stageWidth-w,0)
+    const t=h<=stageHeight?(stageHeight-h)/2:clamp(anchor.y-content.y*h,stageHeight-h,0)
     update({zoom:z,x:(stageWidth/2-l)/w,y:(stageHeight/2-t)/h})
   }
   function cancelTap() {
@@ -125,7 +145,8 @@ export function SceneViewer({scene,focus,guideTarget,onObject,busy,onPan}:{scene
         local((a.x+b.x)/2,(a.y+b.y)/2),g.anchor)
     }else if(pointers.current.size===1&&moved.current&&c.zoom>1){
       const g=geometry(c)
-      const l=clamp(g.l+dx,stageWidth-g.w,0),t=clamp(g.t+dy,stageHeight-g.h,0)
+      const l=g.w<=stageWidth?g.l:clamp(g.l+dx,stageWidth-g.w,0)
+      const t=g.h<=stageHeight?g.t:clamp(g.t+dy,stageHeight-g.h,0)
       update({...c,x:(stageWidth/2-l)/g.w,y:(stageHeight/2-t)/g.h})
     }
   }
@@ -137,7 +158,7 @@ export function SceneViewer({scene,focus,guideTarget,onObject,busy,onPan}:{scene
       return {o,d:Math.hypot(Math.max(a-x,0,x-a-w)*g.w/cw,Math.max(b-y,0,y-b-h)*g.h/ch),
         center:Math.hypot((a+w/2-x)*g.w/cw,(b+h/2-y)*g.h/ch)}
     }).sort((a,b)=>a.d-b.d||a.center-b.center)[0]
-    if(hit&&hit.d<=20)onObject(hit.o)
+    if(hit&&hit.d<=12)onObject(hit.o)
     else {
       setMiss(true)
       if(missTimer.current)clearTimeout(missTimer.current)
@@ -168,8 +189,8 @@ export function SceneViewer({scene,focus,guideTarget,onObject,busy,onPan}:{scene
   }
 
   return <div className="scene-viewer" ref={viewport} aria-label={'Сцена: '+scene.title} aria-busy={busy}>
-    <div className="scene-atmosphere" aria-hidden="true"/>
-    <div className="scene-stage" ref={stage} style={{width:stageWidth,height:stageHeight,marginLeft:sideWidth,top:reserveY?-10:0}}
+    <div className="scene-atmosphere" aria-hidden="true" style={{backgroundImage:'url("'+image+'")'}}/>
+    <div className="scene-stage" ref={stage} style={{width:stageWidth,height:stageHeight}}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}>
       <div className="scene-picture" style={{width,height,left,top}}>
         <img key={image} src={image} alt={'Иллюстрация сцены «'+(focused?.label||scene.title)+'»'} draggable={false}
@@ -179,6 +200,7 @@ export function SceneViewer({scene,focus,guideTarget,onObject,busy,onPan}:{scene
           const [x,y,w,h]=rectFor(o)
           return <button key={o.id} className="scene-hit" data-scene-object={o.id} disabled={busy} aria-label={'Осмотреть: '+o.label}
             data-guide-target={mark?.id===o.id?'true':undefined}
+            data-next-object={next?.id===o.id?'true':undefined}
             style={{left:(x+w/2-cx)/cw*100+'%',top:(y+h/2-cy)/ch*100+'%',
               width:'max(44px, '+w/cw*100+'%)',height:'max(44px, '+h/ch*100+'%)'}}
             onClick={e=>{if(e.detail===0)onObject(o)}}><span>{o.label}</span></button>

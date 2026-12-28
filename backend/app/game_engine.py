@@ -48,6 +48,12 @@ def validate_chapter(ch):
         if p.kind in ("choice","code","cipher") and not isinstance(p.answer,str): raise ValueError("Проверь ответ")
         if p.kind=="choice" and p.answer not in p.options: raise ValueError("Ответ отсутствует среди вариантов")
         if p.kind=="code" and (not p.answer.isdigit() or len(p.answer)>8): raise ValueError("Некорректный код")
+        if p.kind=="timetable":
+            if (not isinstance(p.answer,list) or len(p.answer)!=3 or len(p.options)<2
+                    or not all(", " in o for o in p.options) or not p.evidence
+                    or p.answer[1] not in [o.split(", ")[0] for o in p.options]
+                    or not p.answer[2].isdigit()):
+                raise ValueError("Проверь расписание")
     for t in ch.tasks:
         if t.scene not in scenes: raise ValueError("Сцена задания отсутствует")
         check(t.requires+t.done,known);check(["i:"+i for i in t.items],known)
@@ -131,23 +137,52 @@ TIP_TEXT={
 def offer_tip(st,tip):
     if tip not in st.setdefault("learned",[]) and tip not in st.setdefault("tips",[]): st["tips"].append(tip)
 
+TRAVEL_GOALS={"station":"Выйди из поезда на платформу.","hotel":"Перейди к гранд-отелю.",
+              "room":"Поднимись в номер.","train":"Вернись к поезду."}
+
+def guide_route(ch,st,current,g):
+    """Resolve the next visible action, including leaving a close-up."""
+    focus=st.get("focus")
+    if current.id==g.scene:
+        target=next((o for o in current.objects if o.id==g.target),None)
+        if target and target.parent== (focus or ""): return target.id,g.goal,g.hints,False
+        if focus:
+            return None,"Вернись к сцене.",["Закрой крупный план.","Нажми стрелку назад.","После возврата продолжи осмотр сцены."],True
+        if target and target.parent:
+            parent=next((o for o in current.objects if o.id==target.parent),None)
+            if parent:
+                goal={"train-table":"Осмотри столик у окна.","hotel-counter":"Осмотри стойку регистрации.",
+                      "room-desk":"Осмотри письменный стол."}.get(parent.id,"Осмотри объект: "+parent.label+".")
+                return parent.id,goal,[g.hints[0],goal,"Открой крупный план и продолжи осмотр."],False
+        return None,g.goal,g.hints,False
+    queue=[(current.id,None)];seen={current.id};exit_object=None
+    while queue:
+        sid,first=queue.pop(0)
+        if sid==g.scene:
+            exit_object=first;break
+        for o in find_scene(ch,sid).objects:
+            dest=find_scene(ch,o.destination) if o.kind=="travel" else None
+            if dest and dest.id not in seen and meets(dest.requires,st) and meets(o.requires,st):
+                seen.add(dest.id);queue.append((dest.id,first or o))
+    if focus:
+        return None,"Вернись к сцене.",["Закрой крупный план.","Нажми стрелку назад.","Затем выбери выход из сцены."],True
+    if exit_object:
+        goal=TRAVEL_GOALS.get(exit_object.destination,"Перейди в следующую локацию.")
+        if current.id=="train" and exit_object.id=="train-exit":
+            hints=[goal,"Кнопка «Выйти на платформу» находится под меню.","Нажми «Выйти на платформу»."]
+        else:
+            hints=[goal,"Найди выход из текущей сцены.","Нажми на «"+exit_object.label+"»."]
+        return exit_object.id,goal,hints,False
+    return None,"Проверь доступные локации на карте.",["Открой карту.","Выбери доступную локацию.","Продолжи расследование на карте."],False
+
 def guide_view(ch,st,current):
     g=current_guide(ch,st)
     if not g: return None
-    target=g.target if current.id==g.scene else None
-    if target is None:
-        # Find the first accessible physical exit on the shortest route.
-        queue=[(current.id,None)];seen={current.id}
-        while queue:
-            sid,first=queue.pop(0)
-            if sid==g.scene: target=first;break
-            for o in find_scene(ch,sid).objects:
-                dest=find_scene(ch,o.destination) if o.kind=="travel" else None
-                if dest and dest.id not in seen and meets(dest.requires,st) and meets(o.requires,st):
-                    seen.add(dest.id);queue.append((dest.id,first or o.id))
     waiting=g.id=="secret" and any(w.id=="receipt" for w in ch.waits) and "w:receipt" not in tokens(st)
-    return {"id":g.id,"goal":"Лоран ищет квитанцию. Пока можно осмотреть номер." if waiting else g.goal,
-            "target":None if waiting else target,"scene":g.scene,"waiting":waiting,"optional":g.optional}
+    target,goal,_,back=guide_route(ch,st,current,g)
+    return {"id":g.id,"goal":"Лоран ищет квитанцию с отметками о гостях и передаче ключа. Пока осмотри номер." if waiting else goal,
+            "target":None if waiting else target,"scene":current.id,"back":False if waiting else back,
+            "waiting":waiting,"optional":g.optional}
 
 def release_focus(ch,st,previous,completed):
     if not st.get("focus") or not previous or previous.target!=completed: return
@@ -199,7 +234,8 @@ def act(db,ch,st,uid,sandbox,action):
         if not g or g.id!=action.target: fail("Цель уже изменилась")
         level=min(st["hints"].get("guide:"+g.id,0)+1,3)
         st["hints"]["guide:"+g.id]=level
-        return g.hints[level-1]
+        _,_,hints,_=guide_route(ch,st,find_scene(ch,st["scene"]),g)
+        return hints[level-1]
     if kind=="scene":
         s=find_scene(ch,action.target)
         if not s or not meets(s.requires,st): fail("Сцена закрыта",403)
@@ -297,13 +333,18 @@ def view(ch,st,version,sandbox,now=None):
         detail_text=""
         if o.detail:
             detail_text=next((ch.items[t[2:]].get("description","") for t in o.grants
-                              if t.startswith("i:") and t[2:] in ch.items),o.message)
-        objects.append({"id":o.id,"rect":o.rect,"label":o.label,"kind":o.kind,"done":done,
+                              if t.startswith("i:") and t[2:] in ch.items),
+                             next((ch.notes[t[2:]] for t in o.grants
+                                   if t.startswith("n:") and t[2:] in ch.notes),o.message))
+        label="Выйти на платформу" if current.id=="train" and o.id=="train-exit" and visuals else o.label
+        objects.append({"id":o.id,"rect":visuals.get("landscape_rects",{}).get(o.id,o.rect),"label":label,"kind":o.kind,"done":done,
                         "parent":o.parent,"focus_rect":o.focus_rect,"detail":o.detail,
                         "destination":o.destination,"detail_text":detail_text,"available":available,
                         "locked_hint":o.locked_hint,"uses":o.uses,
                         "focus_image":visuals.get("focus_images",{}).get(o.id),
                         "portrait_focus_image":visuals.get("portrait_focus_images",{}).get(o.id),
+                        "landscape_hud":o.id in visuals.get("landscape_hud",set()),
+                        "portrait_hud":o.id in visuals.get("portrait_hud",set()),
                         "portrait_rect":visuals.get("portrait_rects",{}).get(o.id),
                         "view_rect":visuals.get("view_rects",{}).get(o.id) if o.parent=="train-table" else None,
                         "portrait_view_rect":visuals.get("portrait_view_rects",{}).get(o.id)})
