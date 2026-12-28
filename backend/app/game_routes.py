@@ -12,7 +12,7 @@ from .services import locked_user, fail, audit
 
 class Action(BaseModel):
     model_config=ConfigDict(extra="forbid")
-    kind: Literal["scene","interact","talk","solve","hint","close","close_focus","depart"]
+    kind: Literal["scene","interact","talk","solve","hint","guide_hint","dismiss_tip","close","close_focus","depart"]
     target: str = Field(default="",max_length=80)
     item: str = Field(default="",max_length=80)
     choice: str = Field(default="",max_length=80)

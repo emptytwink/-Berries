@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, put } from './api'
 import type { GameObject } from './game-types'
 
-type EditorObject = Omit<GameObject,'done'> & {requires:string[];grants:string[];uses:string;puzzle:string;message:string;choices:unknown[]}
+type EditorObject = Omit<GameObject,'done'|'available'|'locked_hint'> & {locked_hint?:string;requires:string[];grants:string[];uses:string;puzzle:string;message:string;choices:unknown[]}
 type EditorScene = {id:string;title:string;image:string;requires:string[];objects:EditorObject[];search:Record<string,string>}
 type Draft = {id:string;story:string;title:string;description:string;published:boolean;wait_seconds:number;rewards:number[];scenes:EditorScene[];puzzles:unknown[];tasks:unknown[];items:unknown;notes:unknown;star_requirements:string[][];finish:string[]}
 

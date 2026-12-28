@@ -1,0 +1,83 @@
+import { expect, type Page } from '@playwright/test'
+import { mkdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export async function startGame(page:Page) {
+  await page.goto('/#home')
+  await page.getByLabel('Электронная почта').fill(process.env.E2E_ADMIN_EMAIL!)
+  await page.getByLabel('Пароль',{exact:true}).fill(process.env.E2E_ADMIN_PASSWORD!)
+  await page.getByRole('button',{name:'Войти'}).click()
+  await page.goto('/#game-test')
+  const menu=page.getByRole('button',{name:'Меню игры'})
+  const start=page.getByRole('button',{name:/^(Начать главу|Продолжить)$/})
+  await expect(menu.or(start)).toBeVisible()
+  if(await start.isVisible())await start.click()
+  await expect(menu).toBeVisible()
+  if(await menu.isVisible()){
+    const dialog=page.getByRole('dialog')
+    if(await dialog.isVisible()){
+      await dialog.getByRole('button',{name:'Закрыть'}).click()
+      await expect(dialog).toHaveCount(0)
+    }
+    await menu.click()
+    await page.getByRole('button',{name:'Тестовый режим'}).click()
+  }else await page.getByRole('button',{name:'Тест',exact:true}).click()
+  await page.getByRole('button',{name:'Сбросить тест'}).click()
+  if(process.env.GAME_SCREENSHOTS){
+    const dir=process.env.GAME_SCREENSHOT_DIR||fileURLToPath(new URL('../../screenshots/',import.meta.url))
+    await page.locator('.chapter-cover-art img').evaluate(async el=>{await (el as HTMLImageElement).decode()})
+    mkdirSync(dir,{recursive:true});await page.screenshot({path:resolve(dir,'belmor-00-cover.png'),animations:'disabled'})
+  }
+  await page.getByRole('button',{name:'Начать главу'}).click()
+  await expect(page.locator('.scene-picture img')).toBeVisible()
+}
+
+export async function world(page:Page,touch=process.env.GAME_TOUCH==='1') {
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-busy','false')
+  const marker=page.locator('[data-guide-target="true"]')
+  await expect(marker).toBeVisible()
+  const box=await marker.boundingBox()
+  if(!box)throw Error('Нет указателя цели')
+  const x=box.x+box.width/2,y=box.y+box.height/2
+  if(touch)await page.touchscreen.tap(x,y)
+  else await page.mouse.click(x,y)
+  await page.waitForTimeout(380)
+}
+
+export async function shot(page:Page,name:string) {
+  if(!process.env.GAME_SCREENSHOTS)return
+  const scenes:Record<string,string>={'01-train':'Купе поезда','03-table':'Купе поезда',
+    '07-station':'Вокзал Бельмора','10-hotel':'Холл гранд-отеля','13-room':'Номер в отеле'}
+  const dialogs:Record<string,string>={'04-envelope':'Чужой конверт','05-inventory':'Инвентарь',
+    '05a-photo':'Фотография Ривьеры','06-note':'Разорванная записка','08-dialogue':'Пассажирка',
+    '09-schedule':'Расписание поездов','11-ledger':'Имена в журнале','12-envelopes':'Три конверта',
+    '14-lock':'Замок шкатулки','15-cipher':'Шифр Верне','17-chronology':'Хронология гостей','18-complete':'Путь на виллу',
+    '04a-letter-open':'Чужой конверт','04b-ticket':'Билет'}
+  if(scenes[name])await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-label','Сцена: '+scenes[name])
+  if(name==='03-table')await expect(page.locator('.scene-picture img')).toHaveAttribute('src',/game-train-table/)
+  if(dialogs[name])await expect(page.getByRole('dialog').getByRole('heading',{name:dialogs[name],exact:true})).toBeVisible()
+  await page.locator('.scene-picture img').evaluate(async el=>{
+    const img=el as HTMLImageElement
+    await img.decode().catch(()=>{})
+    await new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))
+  })
+  const dir=process.env.GAME_SCREENSHOT_DIR||fileURLToPath(new URL('../../screenshots/',import.meta.url))
+  mkdirSync(dir,{recursive:true})
+  await page.screenshot({path:resolve(dir,'belmor-'+name+'.png'),animations:'disabled'})
+}
+
+export async function dismissTips(page:Page) {
+  for(let i=0;i<5;i++){
+    const b=page.getByRole('button',{name:'Понятно'})
+    if(!await b.isVisible())return
+    await b.click()
+    await expect(b).toHaveCount(0).catch(()=>{})
+  }
+}
+
+export async function menuItem(page:Page,name:string) {
+  await page.getByRole('button',{name:'Меню игры'}).click()
+  await page.getByRole('dialog').getByRole('button',{name,exact:true}).click()
+}

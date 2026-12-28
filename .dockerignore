@@ -1,5 +1,6 @@
 .git
 .env
+.docker-local
 .venv
 .npm-cache
 **/node_modules

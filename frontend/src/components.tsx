@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Heart, X, Coins, Gift, ArrowUpRight } from 'lucide-react'
 import type { Product } from './types'
 
@@ -19,10 +19,11 @@ export function ProductCard({product,onOpen,onFavorite}:{product:Product;onOpen:
     <div className="product-info"><span className="category-label">{product.category}</span><button className="product-name" onClick={onOpen}>{product.name}</button><p>{product.description}</p><div className="card-bottom"><Price value={product.price}/>{product.old_price && <del>{product.old_price} ЛК</del>}<span className="available"><i/>{product.available?'В наличии':'Недоступен'}</span></div></div>
   </article>
 }
-export function Modal({title,children,onClose}:{title:string;children:ReactNode;onClose:()=>void}) {
+export function Modal({title,children,onClose,className=''}:{title:string;children:ReactNode;onClose:()=>void;className?:string}) {
+  const headingId=useId()
   const ref=useRef<HTMLDialogElement>(null)
   useEffect(()=>{const d=ref.current; d?.showModal(); return ()=>d?.close()},[])
-  return <dialog ref={ref} className="modal" onCancel={onClose} onClick={e=>{if(e.target===e.currentTarget) onClose()}}><div className="modal-inner"><div className="modal-heading"><h2>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Закрыть"><X size={20}/></button></div>{children}</div></dialog>
+  return <dialog ref={ref} aria-labelledby={headingId} className={'modal '+className} onCancel={onClose} onClick={e=>{if(e.target===e.currentTarget) onClose()}}><div className="modal-inner"><div className="modal-heading"><h2 id={headingId}>{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Закрыть"><X size={20}/></button></div>{children}</div></dialog>
 }
 export function Empty({children}:{children:ReactNode}) {return <div className="empty"><Gift size={26}/><p>{children}</p></div>}
 export function SectionHead({title,action,onAction}:{title:string;action?:string;onAction?:()=>void}) {

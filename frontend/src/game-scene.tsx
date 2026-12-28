@@ -1,8 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { Minus, Plus, Scan } from 'lucide-react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { GameObject, GameState, Rect } from './game-types'
 
 const whole:Rect=[0,0,1,1]
+const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v))
+export type Camera={x:number;y:number;zoom:number}
+type Point={x:number;y:number}
+type Pointer=Point&{sx:number;sy:number}
+type Pinch={distance:number;zoom:number;anchor:Point}
 
 export function SceneCrop({image,rect=whole,label}:{image:string;rect?:Rect;label:string}) {
   const [x,y,w,h]=rect
@@ -14,126 +18,173 @@ export function SceneCrop({image,rect=whole,label}:{image:string;rect?:Rect;labe
   </div>
 }
 
-export function detailRect(rect:Rect):Rect {
+export function detailRect(rect:Rect,scale=2.2):Rect {
   const [x,y,w,h]=rect
-  const width=Math.min(1,Math.max(w*2.2,.22)),height=Math.min(1,Math.max(h*2.2,.18))
-  return [Math.max(0,Math.min(1-width,x+w/2-width/2)),Math.max(0,Math.min(1-height,y+h/2-height/2)),width,height]
+  const width=Math.min(1,Math.max(w*scale,.22)),height=Math.min(1,Math.max(h*scale,.18))
+  return [clamp(x+w/2-width/2,0,1-width),clamp(y+h/2-height/2,0,1-height),width,height]
 }
 
-function focusCrop(rect:Rect):Rect {
-  const [x,y,w,h]=rect,side=Math.max(w,h)
-  return [Math.max(0,Math.min(1-side,x+w/2-side/2)),Math.max(0,Math.min(1-side,y+h/2-side/2)),side,side]
+export function portraitRect(rect:Rect):Rect {
+  const [x,y,w,h]=rect,width=.42,height=.42
+  return [clamp(x+w/2-width/2,0,1-width),clamp(y+h/2-height/2,0,1-height),width,height]
 }
 
-export function SceneViewer({scene,focus,onObject,busy}:{scene:GameState['scene'];focus:string|null;onObject:(o:GameObject)=>void;busy:boolean}) {
-  const [zoom,setZoom]=useState(1),[miss,setMiss]=useState(false),[overview,setOverview]=useState(false)
-  const [movedScene,setMovedScene]=useState(false)
-  const [imageRatio,setImageRatio]=useState(1.5)
-  const [size,setSize]=useState({width:0,height:0})
-  const viewport=useRef<HTMLDivElement>(null),picture=useRef<HTMLDivElement>(null)
-  const pointers=useRef(new Map<number,{x:number;y:number;startX:number;startY:number}>())
-  const gesture=useRef({moved:false,distance:0,zoom:1})
-  const zoomRef=useRef(1),lastTap=useRef(0),tapTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
+export function SceneViewer({scene,focus,guideTarget,onObject,busy,onPan}:{scene:GameState['scene'];focus:string|null;
+  guideTarget:string|null;onObject:(o:GameObject)=>void;busy:boolean;onPan:()=>void}) {
+  const [camera,setCamera]=useState<Camera>({x:.5,y:.5,zoom:1})
+  const cameraRef=useRef(camera)
+  const [ratio,setRatio]=useState(1.5),[size,setSize]=useState(()=>({w:window.innerWidth,h:window.innerHeight}))
+  const [miss,setMiss]=useState(false)
+  const viewport=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null)
+  const pointers=useRef(new Map<number,Pointer>())
+  const moved=useRef(false),pinch=useRef<Pinch|null>(null)
+  const pending=useRef<{point:Point;time:number;timer:ReturnType<typeof setTimeout>}|null>(null)
+  const missTimer=useRef<ReturnType<typeof setTimeout>|null>(null)
   const focused=scene.objects.find(o=>o.id===focus&&o.kind==='focus')
-  const crop=focused?.focus_rect?focusCrop(focused.focus_rect):whole
+  const upright=size.w<=1000&&size.h>size.w
+  const portrait=!!scene.portrait_image&&!focus&&upright
+  const portraitFocus=!!focused?.portrait_focus_image&&upright
+  const separate=!!focused?.focus_image||portraitFocus
+  const image=(portraitFocus?focused!.portrait_focus_image:focused?.focus_image)||(portrait?scene.portrait_image!:scene.image)
+  const crop=separate||portrait?whole:focused?.focus_rect||whole
   const [cx,cy,cw,ch]=crop
-  const ratio=imageRatio*cw/ch
-  const baseWidth=overview?Math.min(size.width,size.height*ratio):Math.max(size.width,size.height*ratio)
-  const objects=scene.objects.filter(o=>focus?o.parent===focus:!o.parent)
-  const visible=objects.filter(o=>!o.done||o.kind==='talk'||o.kind==='focus'||o.kind==='travel')
+  const visible=scene.objects.filter(o=>(focus?o.parent===focus:!o.parent)
+    &&(!o.done||['talk','focus','travel'].includes(o.kind)))
+  const rectFor=(o:GameObject)=>portraitFocus?(o.portrait_view_rect||o.view_rect||o.rect):separate?(o.view_rect||o.rect):portrait?(o.portrait_rect||o.rect):o.rect
+  const target=scene.objects.find(o=>o.id===guideTarget)
+  const mark=target&&(target.parent===(focus||'')?target:
+    !focus&&target.parent?visible.find(o=>o.id===target.parent):undefined)
+
+  // Fit the complete scene first. The stage stays fixed while its image is enlarged.
+  const aspect=(portrait||portraitFocus?2/3:separate?1.5:ratio)*cw/ch
+  const sideWidth=size.w>=650&&size.h<=600&&size.w>size.h?Math.min(240,Math.max(170,size.w*.26)):0
+  const reserveY=!sideWidth&&size.w>size.h?148:0
+  const stageWidth=Math.max(1,Math.min(size.w-sideWidth,(size.h-(portrait||portraitFocus?180:reserveY))*aspect))
+  const stageHeight=stageWidth/aspect
+  const width=stageWidth*camera.zoom,height=stageHeight*camera.zoom
+  const left=clamp(stageWidth/2-camera.x*width,stageWidth-width,0)
+  const top=clamp(stageHeight/2-camera.y*height,stageHeight-height,0)
+
+  function update(next:Camera) {
+    const zoom=clamp(next.zoom,1,3)
+    const value=zoom===1?{x:.5,y:.5,zoom}:{
+      x:clamp(next.x,1/(2*zoom),1-1/(2*zoom)),
+      y:clamp(next.y,1/(2*zoom),1-1/(2*zoom)),zoom
+    }
+    cameraRef.current=value;setCamera(value)
+  }
+  function geometry(c:Camera) {
+    const w=stageWidth*c.zoom,h=stageHeight*c.zoom
+    return {w,h,l:clamp(stageWidth/2-c.x*w,stageWidth-w,0),t:clamp(stageHeight/2-c.y*h,stageHeight-h,0)}
+  }
+  function local(x:number,y:number):Point {
+    const r=stage.current!.getBoundingClientRect()
+    return {x:x-r.left,y:y-r.top}
+  }
+  function contentAt(p:Point):Point {
+    const g=geometry(cameraRef.current)
+    return {x:(p.x-g.l)/g.w,y:(p.y-g.t)/g.h}
+  }
+  function zoomAt(zoom:number,anchor:Point,content:Point) {
+    const z=clamp(zoom,1,3),w=stageWidth*z,h=stageHeight*z
+    const l=clamp(anchor.x-content.x*w,stageWidth-w,0)
+    const t=clamp(anchor.y-content.y*h,stageHeight-h,0)
+    update({zoom:z,x:(stageWidth/2-l)/w,y:(stageHeight/2-t)/h})
+  }
+  function cancelTap() {
+    if(pending.current){clearTimeout(pending.current.timer);pending.current=null}
+  }
   useEffect(()=>{
     const el=viewport.current;if(!el)return
-    const observer=new ResizeObserver(([entry])=>setSize({width:entry.contentRect.width,height:entry.contentRect.height}))
+    const observer=new ResizeObserver(([e])=>setSize({w:e.contentRect.width,h:e.contentRect.height}))
     observer.observe(el);return()=>observer.disconnect()
   },[])
-  useLayoutEffect(()=>{
-    const el=viewport.current
-    if(el){el.scrollLeft=(el.scrollWidth-el.clientWidth)/2
-      const verticalBias=!focus&&!overview&&size.width>size.height*1.9 ? .64 : .5
-      el.scrollTop=(el.scrollHeight-el.clientHeight)*verticalBias}
-  },[size.width,size.height,focus,overview,ratio])
-  useEffect(()=>()=>{if(tapTimer.current)clearTimeout(tapTimer.current)},[])
-  function scale(value:number) {
-    const next=Math.max(1,Math.min(3,value)),old=zoomRef.current,el=viewport.current
-    const x=el?(el.scrollLeft+el.clientWidth/2)/old:0,y=el?(el.scrollTop+el.clientHeight/2)/old:0
-    zoomRef.current=next;setZoom(next)
-    requestAnimationFrame(()=>{if(el){el.scrollLeft=x*next-el.clientWidth/2;el.scrollTop=y*next-el.clientHeight/2}})
-  }
+  useEffect(()=>()=>{cancelTap();if(missTimer.current)clearTimeout(missTimer.current)},[])
+
   function down(e:PointerEvent<HTMLDivElement>) {
     if(e.button!==0||busy)return
     e.currentTarget.setPointerCapture(e.pointerId)
-    pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY})
-    if(pointers.current.size===1)gesture.current.moved=false
+    pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY})
+    if(pointers.current.size===1){moved.current=false;pinch.current=null}
     if(pointers.current.size===2){
       const [a,b]=Array.from(pointers.current.values())
-      gesture.current={moved:true,distance:Math.hypot(a.x-b.x,a.y-b.y),zoom:zoomRef.current}
-      if(tapTimer.current)clearTimeout(tapTimer.current)
+      const midpoint=local((a.x+b.x)/2,(a.y+b.y)/2)
+      pinch.current={distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),zoom:cameraRef.current.zoom,anchor:contentAt(midpoint)}
+      moved.current=true;cancelTap()
     }
   }
   function move(e:PointerEvent<HTMLDivElement>) {
     const p=pointers.current.get(e.pointerId);if(!p)return
     const dx=e.clientX-p.x,dy=e.clientY-p.y
-    if(Math.hypot(e.clientX-p.startX,e.clientY-p.startY)>8){gesture.current.moved=true;if(!movedScene)setMovedScene(true)}
+    if(Math.hypot(e.clientX-p.sx,e.clientY-p.sy)>8){moved.current=true;cancelTap()}
     p.x=e.clientX;p.y=e.clientY
-    if(pointers.current.size===2){
-      const [a,b]=Array.from(pointers.current.values())
-      if(gesture.current.distance>0)scale(gesture.current.zoom*Math.hypot(a.x-b.x,a.y-b.y)/gesture.current.distance)
-    }else if(gesture.current.moved&&viewport.current){
-      viewport.current.scrollLeft-=dx;viewport.current.scrollTop-=dy
+    const c=cameraRef.current
+    if(pointers.current.size===2&&pinch.current){
+      const [a,b]=Array.from(pointers.current.values()),g=pinch.current
+      zoomAt(g.zoom*Math.hypot(a.x-b.x,a.y-b.y)/g.distance,
+        local((a.x+b.x)/2,(a.y+b.y)/2),g.anchor)
+    }else if(pointers.current.size===1&&moved.current&&c.zoom>1){
+      const g=geometry(c)
+      const l=clamp(g.l+dx,stageWidth-g.w,0),t=clamp(g.t+dy,stageHeight-g.h,0)
+      update({...c,x:(stageWidth/2-l)/g.w,y:(stageHeight/2-t)/g.h})
+    }
+  }
+  function activate(p:Point) {
+    const g=geometry(cameraRef.current)
+    const x=cx+(p.x-g.l)/g.w*cw,y=cy+(p.y-g.t)/g.h*ch
+    const hit=visible.map(o=>{
+      const [a,b,w,h]=rectFor(o)
+      return {o,d:Math.hypot(Math.max(a-x,0,x-a-w)*g.w/cw,Math.max(b-y,0,y-b-h)*g.h/ch),
+        center:Math.hypot((a+w/2-x)*g.w/cw,(b+h/2-y)*g.h/ch)}
+    }).sort((a,b)=>a.d-b.d||a.center-b.center)[0]
+    if(hit&&hit.d<=20)onObject(hit.o)
+    else {
+      setMiss(true)
+      if(missTimer.current)clearTimeout(missTimer.current)
+      missTimer.current=setTimeout(()=>setMiss(false),650)
     }
   }
   function up(e:PointerEvent<HTMLDivElement>) {
     if(!pointers.current.has(e.pointerId))return
-    const tap=!gesture.current.moved&&pointers.current.size===1
+    const tap=!moved.current&&pointers.current.size===1
     pointers.current.delete(e.pointerId)
-    if(!tap||!picture.current)return
-    const r=picture.current.getBoundingClientRect()
-    const x=cx+(e.clientX-r.left)/r.width*cw,y=cy+(e.clientY-r.top)/r.height*ch
-    if(x<cx||x>cx+cw||y<cy||y>cy+ch)return
-    const now=Date.now()
-    if(now-lastTap.current<280){
-      if(tapTimer.current)clearTimeout(tapTimer.current)
-      lastTap.current=0;scale(zoomRef.current>1?1:2);return
+    if(!tap){
+      if(pointers.current.size===0){pinch.current=null;onPan()}
+      return
     }
-    lastTap.current=now
-    const candidates=visible.map(o=>{
-      const [a,b,w,h]=o.rect
-      return {o,d:Math.hypot(Math.max(a-x,0,x-a-w)*r.width/cw,Math.max(b-y,0,y-b-h)*r.height/ch),
-        center:Math.hypot((a+w/2-x)*r.width/cw,(b+h/2-y)*r.height/ch)}
-    }).sort((a,b)=>a.d-b.d||a.center-b.center)
-    const hit=candidates[0]?.d<=22?candidates[0].o:null
-    tapTimer.current=setTimeout(()=>{
-      if(hit)onObject(hit)
-      else {setMiss(true);setTimeout(()=>setMiss(false),550)}
-    },280)
+    const p=local(e.clientX,e.clientY),now=Date.now(),previous=pending.current
+    if(previous&&now-previous.time<320&&Math.hypot(p.x-previous.point.x,p.y-previous.point.y)<32){
+      cancelTap()
+      zoomAt(cameraRef.current.zoom>1?1:2,p,contentAt(p))
+      onPan();return
+    }
+    if(previous){clearTimeout(previous.timer);pending.current=null;activate(previous.point)}
+    const timer=setTimeout(()=>{pending.current=null;activate(p)},320)
+    pending.current={point:p,time:now,timer}
   }
-  return <div className="scene-viewer">
-    <div className={'scene-viewport '+(overview?'is-overview':'')} ref={viewport} style={{touchAction:zoom>1?'none':'pan-y',aspectRatio:overview?String(ratio):undefined}} aria-busy={busy} onPointerDown={down} onPointerMove={move} onPointerUp={up}
-      onPointerCancel={e=>{pointers.current.delete(e.pointerId);gesture.current.moved=true}}>
-      <div className="scene-surface"><div className="scene-picture" ref={picture} style={{width:Math.max(baseWidth,1)*zoom,aspectRatio:String(ratio)}}>
-        <img src={scene.image} alt={'Иллюстрация сцены «'+scene.title+'»'} draggable={false}
-          onLoad={e=>{const i=e.currentTarget;if(i.naturalHeight)setImageRatio(i.naturalWidth/i.naturalHeight)}}
+  function cancel(e:PointerEvent<HTMLDivElement>) {
+    pointers.current.delete(e.pointerId);moved.current=true
+    if(!pointers.current.size)pinch.current=null
+  }
+
+  return <div className="scene-viewer" ref={viewport} aria-label={'Сцена: '+scene.title} aria-busy={busy}>
+    <div className="scene-atmosphere" aria-hidden="true"/>
+    <div className="scene-stage" ref={stage} style={{width:stageWidth,height:stageHeight,marginLeft:sideWidth,top:reserveY?-10:0}}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}>
+      <div className="scene-picture" style={{width,height,left,top}}>
+        <img key={image} src={image} alt={'Иллюстрация сцены «'+(focused?.label||scene.title)+'»'} draggable={false}
+          onLoad={e=>{const i=e.currentTarget;if(i.naturalHeight)setRatio(i.naturalWidth/i.naturalHeight)}}
           style={{width:100/cw+'%',height:100/ch+'%',left:-100*cx/cw+'%',top:-100*cy/ch+'%'}}/>
         {visible.map(o=>{
-          const [x,y,w,h]=o.rect
-          return <button key={o.id} className={'scene-hit '+(o.kind==='travel'?'travel-hit':o.kind==='focus'?'focus-hit':'')+(o.id==='room-exit'?' travel-back':'')}
+          const [x,y,w,h]=rectFor(o)
+          return <button key={o.id} className="scene-hit" data-scene-object={o.id} disabled={busy} aria-label={'Осмотреть: '+o.label}
+            data-guide-target={mark?.id===o.id?'true':undefined}
             style={{left:(x+w/2-cx)/cw*100+'%',top:(y+h/2-cy)/ch*100+'%',
               width:'max(44px, '+w/cw*100+'%)',height:'max(44px, '+h/ch*100+'%)'}}
-            aria-label={'Осмотреть: '+o.label} disabled={busy}
-            onClick={e=>{if(e.detail===0)onObject(o)}}/>
+            onClick={e=>{if(e.detail===0)onObject(o)}}><span>{o.label}</span></button>
         })}
-      </div></div>
+      </div>
     </div>
-    {!overview&&!movedScene&&size.width>0&&(baseWidth>size.width+3||baseWidth/ratio>size.height+3)&&
-      <div className="scene-pan-hint" aria-hidden="true">{baseWidth>size.width+3?'↔':'↕'} Двигай сцену</div>}
-    <div className="scene-tools"><div className="scene-help"><span><Scan size={16}/> Осматривай предметы и двигай сцену</span>
-      <details className="scene-access"><summary>Объекты</summary>
-        <div>{visible.map(o=><button key={o.id} disabled={busy} onClick={e=>{e.currentTarget.closest('details')?.removeAttribute('open');onObject(o)}}>{o.label}</button>)}</div>
-      </details></div>
-      <div><button className="scene-fit" aria-label={overview?'Крупный план сцены':'Вся сцена'} aria-pressed={overview} onClick={()=>{zoomRef.current=1;setZoom(1);setOverview(!overview)}}>{overview?'Крупнее':'Вся сцена'}</button>
-      <button aria-label="Уменьшить" disabled={zoom<=1} onClick={()=>scale(zoom-.5)}><Minus size={18}/></button>
-      <b>{Math.round(zoom*100)}%</b><button aria-label="Увеличить" disabled={zoom>=3} onClick={()=>scale(zoom+.5)}><Plus size={18}/></button></div>
-    </div>
-    {miss&&<p role="status" className="scene-feedback">Здесь пока ничего примечательного.</p>}
+    {miss&&<span className="scene-miss" role="status">Здесь ничего примечательного</span>}
   </div>
 }

@@ -5,6 +5,15 @@ from app.game_engine import validate_chapter
 
 BASE="/api/v1/game/belmor"
 
+def test_chapter_map_shows_planned_chapters_without_unlocking_them(seed):
+    public=client_for(1).get(BASE).json()
+    assert len(public["chapter_route"])==1
+    assert [c["number"] for c in public["chapter_route"] if c["playable"]]==[1]
+    preview=client_for(3).get(BASE+"?sandbox=true").json()
+    assert len(preview["chapter_route"])==9
+    assert preview["chapter_route"][0]==public["chapter_route"][0]
+    assert client_for(1).get(BASE+"?sandbox=true").status_code==403
+
 class Player:
     def __init__(self,client,sandbox=False):
         self.client=client
@@ -98,6 +107,26 @@ def test_concurrent_reward_and_version_conflict(seed):
     assert sorted(statuses)==[200,409]
     assert c.get("/api/v1/me").json()["balance"]==120
 
+def test_optional_rewards_after_departure_are_awarded_once(seed,monkeypatch):
+    from app import game_engine
+    from types import SimpleNamespace
+    import time
+    c=client_for(1);p=Player(c)
+    through_hotel(p);p.click("roomletter")
+    p.solve("lock","247");p.solve("cipher","VILLA")
+    assert p.game["stars"]==[0]
+    future=time.time()+14401
+    monkeypatch.setattr(game_engine,"time",SimpleNamespace(time=lambda:future))
+    p=Player(c);p.ok("depart")
+    assert p.game["departed"]
+    p.click("secret")
+    p.solve("chronology",["Прибыл издатель","Прибыла актриса","Лоран получил письмо","Передан ключ"])
+    assert p.game["stars"]==[0,1,2]
+    p.click("secret")
+    assert c.get("/api/v1/me").json()["balance"]==140
+    ledger=c.get("/api/v1/profile").json()["ledger"]
+    assert len([l for l in ledger if l["source"]=="game"])==3
+
 def test_admin_sandbox_and_editor_are_private(seed):
     user=client_for(1);admin=client_for(3)
     assert user.get(BASE+"?sandbox=true").status_code==403
@@ -127,7 +156,7 @@ def test_admin_sandbox_and_editor_are_private(seed):
 
 def test_content_validation_rejects_cycles_and_invalid_answers():
     raw=CONTENT.model_dump()
-    raw["scenes"][0]["objects"][0]["requires"]=["p:assemble"]
+    next(o for o in raw["scenes"][0]["objects"] if o["id"]=="envelope")["requires"]=["p:assemble"]
     try: validate_chapter(Chapter.model_validate(raw))
     except ValueError: pass
     else: raise AssertionError("cycle accepted")
@@ -171,8 +200,8 @@ def test_sandbox_wait_can_advance_without_rewards(seed):
 def test_legacy_edited_chapter_upgrade_preserves_content():
     from app.game_content import upgrade_exploration
     raw=CONTENT.model_dump()
-    added={"train-table","hotel-counter","room-desk","train-exit","station-exit","hotel-stairs","room-exit","photo"}
-    raw.pop("exploration_version");raw["waits"]=[]
+    added={"train-table","hotel-counter","room-desk","train-exit","station-exit","hotel-stairs","room-exit","photo","hotel-station","station-train"}
+    raw.pop("exploration_version");raw["waits"]=[];raw["guides"]=[]
     raw["puzzles"]=[p for p in raw["puzzles"] if p["id"]!="photo"]
     for s in raw["scenes"]:
         s["objects"]=[o for o in s["objects"] if o["id"] not in added]
@@ -183,4 +212,35 @@ def test_legacy_edited_chapter_upgrade_preserves_content():
     upgraded=validate_chapter(upgrade_exploration(Chapter.model_validate(raw)))
     ticket=next(o for o in upgraded.scenes[0].objects if o.id=="ticket")
     assert ticket.label=="Мой билет" and ticket.parent=="train-table"
-    assert upgraded.waits and upgraded.exploration_version==1
+    assert upgraded.waits and upgraded.exploration_version==2 and upgraded.guides
+
+def test_guided_world_route_and_optional_discovery(seed):
+    p=Player(client_for(1))
+    assert p.game["guide"]["target"]=="envelope"
+    first=p.ok("guide_hint","envelope")["message"]
+    second=p.ok("guide_hint","envelope")["message"]
+    third=p.ok("guide_hint","envelope")["message"]
+    assert len({first,second,third})==3
+    assert p.action("guide_hint","lock").status_code==400
+    p.click("train-table")
+    p.click("envelope");p.click("ticket")
+    assert p.game["focus"] is None and p.game["guide"]["target"]=="key"
+    assert p.action("interact","train-exit").status_code==403
+    p.click("key");p.click("train-table")
+    assert p.action("interact","assemble",item="paper").status_code==400
+    p.solve("assemble",["Для шкатулки:","вагон.","место.","багаж."],item="key")
+    assert p.game["focus"] is None and p.game["guide"]["target"]=="train-exit"
+    p.click("train-exit")
+    p.click("clock");p.click("klara");p.ok("talk","klara",choice="hello")
+    p.solve("schedule","Экспресс, 18:10")
+    # Optional station observations do not block travel.
+    p.click("station-exit");p.click("laurent");p.ok("talk","laurent",choice="letter")
+    assert p.game["guide"]["target"]=="hotel-station"
+    p.click("hotel-station");p.click("glass");p.click("tag");p.click("station-exit")
+    p.click("hotel-counter");p.solve("ledger",["№ 12 · В. Равель · издатель","№ 8 · К. Вальмон · актриса"],item="glass")
+    p.click("hotel-counter");p.solve("envelopes","Красный")
+    p.click("hotel-stairs");p.click("room-desk");p.click("roomletter")
+    p.solve("lock","247");p.solve("cipher","VILLA")
+    assert p.game["stars"]==[0] and p.game["guide"]["waiting"]
+    p.ok("dismiss_tip","inventory")
+    assert "inventory" in Player(p.client).game["learned"]

@@ -1,7 +1,7 @@
 """Server-authoritative game actions, content validation and public projection."""
 import time
 from copy import deepcopy
-from .game_content import Chapter, CHAPTERS, upgrade_exploration
+from .game_content import Chapter, CHAPTERS, BELMOR_DRAFT_MAP, SCENE_VISUALS, upgrade_exploration
 from .models import GameContent
 from .services import fail, change_wallet
 
@@ -19,6 +19,7 @@ def validate_chapter(ch):
     grants={"n:"+n for n in ch.notes}|known
     def check(tokens, allowed):
         if any(t not in allowed for t in tokens): raise ValueError("Неизвестная ссылка: "+str(tokens))
+    for w in ch.waits: check(w.grants,grants)
     for s in ch.scenes:
         check(s.requires,known)
         if not set(s.search)<={o.id for o in s.objects}: raise ValueError("Цель поиска отсутствует")
@@ -52,6 +53,11 @@ def validate_chapter(ch):
         check(t.requires+t.done,known);check(["i:"+i for i in t.items],known)
     for req in ch.star_requirements: check(req,known)
     check(ch.finish,known)
+    if len({g.id for g in ch.guides})!=len(ch.guides): raise ValueError("Повтор подсказки")
+    for g in ch.guides:
+        if g.scene not in scenes or not any(o.id==g.target for o in scenes[g.scene].objects):
+            raise ValueError("Цель подсказки отсутствует")
+        check(g.done+g.requires,known)
     # Compute reachable actions until a fixed point. Unresolved actions imply
     # circular dependencies or a scene that cannot be entered.
     reachable=set()
@@ -84,7 +90,8 @@ def content(db,slug="belmor"):
 
 def initial(ch):
     return {"scene":ch.scenes[0].id,"tokens":[],"notes":[],"active":None,"hints":{},"stars":[],
-            "started_at":None,"visited":[ch.scenes[0].id],"started":False,"awards":{},"focus":None,"waits":{}}
+            "started_at":None,"visited":[ch.scenes[0].id],"started":False,"awards":{},"focus":None,"waits":{},
+            "tips":[],"learned":[]}
 
 def tokens(st): return set(st["tokens"])
 def meets(req,st): return set(req)<=tokens(st)
@@ -110,15 +117,61 @@ def correct(p,answer):
         return isinstance(answer,str) and answer.strip().upper()==str(p.answer).upper()
     return isinstance(answer,list) and answer==p.answer
 
+def current_guide(ch,st):
+    return next((g for g in ch.guides if meets(g.requires,st) and not meets(g.done,st)),None)
+
+TIP_TEXT={
+    "focus":"Крупный план открывает детали. Стрелка возвращает к сцене.",
+    "inventory":"Находки лежат в сумке. Открой её, чтобы осмотреть предмет.",
+    "notes":"Первая улика записана в блокнот. Его можно открыть внизу.",
+    "use":"Подходящий предмет можно применить прямо у замка.",
+    "pan":"Двигай сцену пальцем. Двойное касание меняет масштаб.",
+}
+
+def offer_tip(st,tip):
+    if tip not in st.setdefault("learned",[]) and tip not in st.setdefault("tips",[]): st["tips"].append(tip)
+
+def guide_view(ch,st,current):
+    g=current_guide(ch,st)
+    if not g: return None
+    target=g.target if current.id==g.scene else None
+    if target is None:
+        # Find the first accessible physical exit on the shortest route.
+        queue=[(current.id,None)];seen={current.id}
+        while queue:
+            sid,first=queue.pop(0)
+            if sid==g.scene: target=first;break
+            for o in find_scene(ch,sid).objects:
+                dest=find_scene(ch,o.destination) if o.kind=="travel" else None
+                if dest and dest.id not in seen and meets(dest.requires,st) and meets(o.requires,st):
+                    seen.add(dest.id);queue.append((dest.id,first or o.id))
+    waiting=g.id=="secret" and any(w.id=="receipt" for w in ch.waits) and "w:receipt" not in tokens(st)
+    return {"id":g.id,"goal":"Лоран ищет квитанцию. Пока можно осмотреть номер." if waiting else g.goal,
+            "target":None if waiting else target,"scene":g.scene,"waiting":waiting,"optional":g.optional}
+
+def release_focus(ch,st,previous,completed):
+    if not st.get("focus") or not previous or previous.target!=completed: return
+    next_step=current_guide(ch,st)
+    if not next_step or next_step.scene!=st["scene"]:
+        st["focus"]=None
+        return
+    scene=find_scene(ch,st["scene"])
+    target=next((o for o in scene.objects if o.id==next_step.target),None)
+    if not target or target.parent!=st["focus"]: st["focus"]=None
+
 def update_waits(ch,st,now=None):
     now=time.time() if now is None else now
-    before=deepcopy((st.get("waits",{}),st["tokens"]))
+    before=deepcopy((st.get("waits",{}),st["tokens"],st["notes"]))
+    for s in ch.scenes:
+        for o in s.objects:
+            if "f:"+o.id in tokens(st):
+                grant(st,[t for t in o.grants if t.startswith("n:")])
     waits=st.setdefault("waits",{})
     for w in ch.waits:
         if meets(w.starts,st):
             waits.setdefault(w.id,now)
-            if now>=waits[w.id]+w.seconds: grant(st,["w:"+w.id])
-    return before!=(waits,st["tokens"])
+            if now>=waits[w.id]+w.seconds: grant(st,["w:"+w.id]+w.grants)
+    return before!=(waits,st["tokens"],st["notes"])
 
 def reconcile(db,ch,st,uid,sandbox):
     update_waits(ch,st)
@@ -134,7 +187,19 @@ def reconcile(db,ch,st,uid,sandbox):
 
 def act(db,ch,st,uid,sandbox,action):
     kind=action.kind
+    previous=current_guide(ch,st)
     st["started"]=True
+    if kind=="dismiss_tip":
+        if action.target not in TIP_TEXT: fail("Подсказка не найдена")
+        st["learned"]=sorted(set(st.get("learned",[]))|{action.target})
+        st["tips"]=[t for t in st.get("tips",[]) if t!=action.target]
+        return ""
+    if kind=="guide_hint":
+        g=current_guide(ch,st)
+        if not g or g.id!=action.target: fail("Цель уже изменилась")
+        level=min(st["hints"].get("guide:"+g.id,0)+1,3)
+        st["hints"]["guide:"+g.id]=level
+        return g.hints[level-1]
     if kind=="scene":
         s=find_scene(ch,action.target)
         if not s or not meets(s.requires,st): fail("Сцена закрыта",403)
@@ -177,6 +242,7 @@ def act(db,ch,st,uid,sandbox,action):
     if kind=="interact":
         if o.kind=="focus":
             st["focus"]=o.id
+            grant(st,["f:"+o.id]);offer_tip(st,"focus")
             return ""
         if o.kind=="travel":
             target=find_scene(ch,o.destination)
@@ -187,16 +253,22 @@ def act(db,ch,st,uid,sandbox,action):
         if "f:"+o.id in tokens(st) and o.kind!="talk": return "Уже осмотрено"
         if o.uses and (action.item!=o.uses or "i:"+o.uses not in tokens(st)):
             fail("Выбери подходящий предмет в инвентаре")
+        if o.uses: offer_tip(st,"use")
         if o.kind in ("puzzle","talk"):
             st["active"]=o.id
             return ""
         finish_object(st,o)
+        release_focus(ch,st,previous,o.id)
+        if o.kind=="pick": offer_tip(st,"inventory")
+        if any(t.startswith("n:") for t in o.grants): offer_tip(st,"notes")
         return o.message or ("Найдено: "+o.label if o.kind=="pick" else o.label)
     if kind=="talk":
         if st["active"]!=o.id or o.kind!="talk": fail("Диалог закрыт")
         c=next((c for c in o.choices if c.id==action.choice and meets(c.requires,st)),None)
         if not c: fail("Реплика недоступна")
         grant(st,["f:"+o.id]+o.grants+c.grants)
+        release_focus(ch,st,previous,o.id)
+        if any(t.startswith("n:") for t in o.grants+c.grants): offer_tip(st,"notes")
         st["active"]=None
         return c.reply
     if kind=="solve":
@@ -204,16 +276,23 @@ def act(db,ch,st,uid,sandbox,action):
         p=puzzle_for(ch,o.puzzle)
         if not correct(p,action.answer): fail(p.error_message,400)
         finish_object(st,o)
+        release_focus(ch,st,previous,o.id)
+        if any(t.startswith("n:") for t in o.grants): offer_tip(st,"notes")
         return "Головоломка решена"
     fail("Неизвестное действие")
 
 def view(ch,st,version,sandbox,now=None):
     now=time.time() if now is None else now
     current=find_scene(ch,st["scene"]) or ch.scenes[0]
+    visuals=SCENE_VISUALS.get(current.id,{}) if current.image==f"/game-{current.id}.webp" else {}
     ts=tokens(st)
     objects=[]
     for o in current.objects:
-        if not meets(o.requires,st): continue
+        available=meets(o.requires,st)
+        if o.kind=="travel":
+            dest=find_scene(ch,o.destination)
+            available=available and bool(dest and meets(dest.requires,st))
+        if not available and not o.locked_hint: continue
         done="f:"+o.id in ts and o.kind!="talk"
         detail_text=""
         if o.detail:
@@ -221,7 +300,13 @@ def view(ch,st,version,sandbox,now=None):
                               if t.startswith("i:") and t[2:] in ch.items),o.message)
         objects.append({"id":o.id,"rect":o.rect,"label":o.label,"kind":o.kind,"done":done,
                         "parent":o.parent,"focus_rect":o.focus_rect,"detail":o.detail,
-                        "destination":o.destination,"detail_text":detail_text})
+                        "destination":o.destination,"detail_text":detail_text,"available":available,
+                        "locked_hint":o.locked_hint,"uses":o.uses,
+                        "focus_image":visuals.get("focus_images",{}).get(o.id),
+                        "portrait_focus_image":visuals.get("portrait_focus_images",{}).get(o.id),
+                        "portrait_rect":visuals.get("portrait_rects",{}).get(o.id),
+                        "view_rect":visuals.get("view_rects",{}).get(o.id) if o.parent=="train-table" else None,
+                        "portrait_view_rect":visuals.get("portrait_view_rects",{}).get(o.id)})
     active=None
     if st["active"]:
         o=next((o for o in current.objects if o.id==st["active"]),None)
@@ -235,10 +320,16 @@ def view(ch,st,version,sandbox,now=None):
                     "choices":[{"id":c.id,"text":c.text} for c in o.choices if meets(c.requires,st)]}
     end=st["started_at"]+ch.wait_seconds if st["started_at"] is not None else None
     return {"chapter":{"id":ch.id,"story":ch.story,"title":ch.title,"description":ch.description},
+          **({"chapter_route":[{"number":1,"title":ch.title,"locations":"Купе, вокзал, отель, номер","playable":True}]
+              +[{"number":i+2,"title":title,"locations":locations,"playable":False}
+                for i,(title,locations) in enumerate(BELMOR_DRAFT_MAP) if sandbox]} if ch.id=="belmor-1" else {}),
         "version":version,"sandbox":sandbox,"focus":st.get("focus"),
+        "guide":guide_view(ch,st,current),
+        "tips":[{"id":t,"text":TIP_TEXT[t]} for t in st.get("tips",[]) if t in TIP_TEXT and t not in st.get("learned",[])],
+        "learned":st.get("learned",[]),
         "waits":[{"id":w.id,"title":w.title,"ends_at":st.get("waits",{}).get(w.id,0)+w.seconds}
                  for w in ch.waits if w.id in st.get("waits",{}) and "w:"+w.id not in ts],
-        "scene":{"id":current.id,"title":current.title,"image":current.image,"objects":objects,
+        "scene":{"id":current.id,"title":current.title,"image":current.image,"portrait_image":visuals.get("portrait"),"objects":objects,
             "search":[{"id":i,"text":label,"found":"f:"+i in ts} for i,label in current.search.items()]},
         "map":[{"id":s.id,"title":s.title,"available":meets(s.requires,st),"visited":s.id in st["visited"]} for s in ch.scenes],
         "items":[{"id":i,**ch.items[i]} for i in ch.items if "i:"+i in ts],

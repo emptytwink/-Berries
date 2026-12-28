@@ -26,6 +26,7 @@ class Hotspot(Strict):
     uses: str = ""
     puzzle: str = ""
     message: str = ""
+    locked_hint: str = ""
     choices: list[Choice] = []
     @model_validator(mode="after")
     def bounds(self):
@@ -80,6 +81,17 @@ class StoryWait(Strict):
     title: str
     starts: list[str]
     seconds: int = Field(ge=0,le=864000)
+    grants: list[str] = []
+
+class GuideStep(Strict):
+    id: str
+    scene: str
+    target: str
+    goal: str
+    hints: list[str] = Field(min_length=3,max_length=3)
+    done: list[str]
+    requires: list[str] = []
+    optional: bool = False
 
 class Chapter(Strict):
     id: str
@@ -97,6 +109,7 @@ class Chapter(Strict):
     puzzles: list[Puzzle]
     tasks: list[Task] = []
     waits: list[StoryWait] = []
+    guides: list[GuideStep] = []
     finish: list[str] = ["p:cipher"]
 
 def obj(id,label,rect,kind="inspect",**kw):
@@ -243,14 +256,82 @@ def configure_exploration(ch):
         prompt="Собери четыре части фотографии бухты.",options=["3","1","4","2"],
         answer=["1","2","3","4"],image="/game-train.webp",image_rect=(.20,.10,.22,.28),
         hints=["Найди верхний край бухты.","Море находится под горами.","Размести части по строкам слева направо."]))
-    ch.waits.append(StoryWait(id="receipt",title="Лоран ищет квитанцию",starts=["p:envelopes"],seconds=900))
+    ch.notes["receipt-ready"]="Лоран нашёл копию квитанции. Она ждёт в кармане чемодана в номере."
+    ch.waits.append(StoryWait(id="receipt",title="Лоран ищет квитанцию",starts=["p:envelopes"],seconds=900,
+        grants=["n:receipt-ready"]))
     next(o for o in scenes["room"].objects if o.id=="secret").requires=["w:receipt"]
     ch.exploration_version=1
     return ch
 
 CONTENT=configure_exploration(CONTENT)
 
-def upgrade_exploration(ch):
+def configure_story(ch):
+    scenes={s.id:s for s in ch.scenes}
+    objects={o.id:o for s in ch.scenes for o in s.objects}
+    objects["assemble"].requires=["f:envelope"]
+    ch.notes["envelope"]="На чужом конверте стоят инициалы В. Р. Внутри приглашение на ужин у Верне."
+    objects["envelope"].grants.append("n:envelope")
+    objects["assemble"].locked_hint="Замок шкатулки закрыт. Осмотри конверт на столике."
+    objects["ledger"].locked_hint="Сначала поговори с администратором."
+    objects["lock"].locked_hint="Сначала прочитай приглашение. Для кода пригодятся билет и багажная бирка."
+    objects["lock"].requires=["f:roomletter","i:ticket","i:tag"]
+    objects["secret"].detail=True
+    objects["train-exit"].locked_hint="Прежде чем выйти, разберись со шкатулкой в купе."
+    objects["station-exit"].locked_hint="Сначала сравни часы с расписанием и поговори с пассажиркой."
+    objects["hotel-stairs"].locked_hint="Администратор должен передать тебе приглашение."
+    next(s for s in ch.scenes if s.id=="hotel").requires=["p:schedule","f:klara"]
+    scenes["hotel"].objects.append(Hotspot(id="hotel-station",label="Вернуться на вокзал",
+        rect=(.01,.31,.06,.24),kind="travel",destination="station"))
+    scenes["station"].objects.append(Hotspot(id="station-train",label="Вернуться к поезду",
+        rect=(.02,.25,.08,.23),kind="travel",destination="train"))
+    # The clock and timetable share a location. The clock disappears after inspection.
+    objects["schedule"].rect=(.78,.08,.10,.16)
+    objects["stranger"].rect=(.85,.35,.055,.18)
+    objects["station-exit"].rect=(.95,.28,.045,.24)
+    def step(id,scene,target,goal,done,hints,optional=False):
+        return GuideStep(id=id,scene=scene,target=target,goal=goal,done=[done],hints=hints,optional=optional)
+    ch.guides=[
+        step("envelope","train","envelope","Осмотри чужой конверт на столике.","f:envelope",
+             ["На столике что-то оставили.","Рядом с газетой лежит чужой конверт.","Нажми на конверт справа от газеты."]),
+        step("ticket","train","ticket","Возьми билет с номером места.","f:ticket",
+             ["Для замка понадобятся дорожные цифры.","Посмотри на билет на столике.","Нажми на билет у ближнего края столика."]),
+        step("key","train","key","Найди ключ от шкатулки.","i:key",
+             ["У дорожных вещей может быть ключ.","Проверь место рядом с креслом.","Нажми на маленький ключ справа внизу."]),
+        step("assemble","train","assemble","Открой шкатулку ключом.","p:assemble",
+             ["В конверте была подсказка к шкатулке.","Вернись к столику и осмотри шкатулку.","Нажми на шкатулку и подтверди применение ключа."]),
+        step("clock","station","clock","Посмотри, сколько сейчас времени на вокзале.","f:clock",
+             ["На платформе есть большие часы.","Посмотри вверх, к арке.","Нажми на часы справа вверху."]),
+        step("klara","station","klara","Спроси пассажирку об отеле.","f:klara",
+             ["Кто-то на платформе знает дорогу.","Пассажирка стоит рядом с поездом.","Нажми на пассажирку слева от арки."]),
+        step("schedule","station","schedule","Сравни часы с расписанием поездов.","p:schedule",
+             ["Время на часах поможет разобраться.","Снова осмотри часы с расписанием.","Нажми на часы справа вверху и сравни время."]),
+        step("glass","station","glass","Возьми лупу для мелких записей.","i:glass",
+             ["В отеле могут встретиться мелкие записи.","На скамье лежит лупа.","Нажми на лупу внизу слева."]),
+        step("tag","station","tag","Осмотри багажную бирку.","i:tag",
+             ["На багаже осталось имя владельца.","Посмотри на чемоданы справа.","Нажми на бирку на чемодане."]),
+        step("laurent","hotel","laurent","Поговори с администратором.","f:laurent",
+             ["Администратор знает о письме.","Он стоит за стойкой.","Нажми на человека за стойкой регистрации."]),
+        step("ledger","hotel","ledger","Сверь записи в журнале с помощью лупы.","p:ledger",
+             ["В журнале есть мелкие записи.","Открой журнал на стойке.","Нажми на журнал и подтверди применение лупы."]),
+        step("envelopes","hotel","envelopes","Найди приглашение среди трёх конвертов.","p:envelopes",
+             ["Администратор оставил конверты.","Посмотри на конверты на стойке.","Открой крупный план стойки и нажми на конверты."]),
+        step("roomletter","room","roomletter","Прочитай приглашение на письменном столе.","f:roomletter",
+             ["На столе лежит приглашение.","Проверь письменный стол.","Нажми на приглашение в крупном плане стола."]),
+        step("lock","room","lock","Открой шкатулку по дорожным цифрам.","p:lock",
+             ["Порядок цифр записан в блокноте.","Сверь билет и багажную бирку.","На замке введи цифры вагона, места и багажа."]),
+        step("cipher","room","cipher","Расшифруй записку Верне.","p:cipher",
+             ["Буквы сдвинуты по алфавиту.","Верни каждую букву назад на три шага.","Поверни внутреннее кольцо на три шага назад."]),
+        step("secret","room","secret","Проверь чемодан, когда Лоран найдёт квитанцию.","f:secret",
+             ["Лоран проверяет архив.","Когда квитанция найдётся, осмотри чемодан.","Нажми на карман чемодана внизу слева."],True),
+        step("chronology","room","chronology","Восстанови события по квитанции.","p:chronology",
+             ["Квитанция хранит порядок событий.","Сверь запись в блокноте.","Нажми на отметку сверки у стола и расставь события."],True),
+    ]
+    ch.exploration_version=2
+    return ch
+
+CONTENT=configure_story(CONTENT)
+
+def _upgrade_exploration_v1(ch):
     """Add the new views to older saved editions using the original illustrations."""
     if ch.exploration_version>=1: return ch
     ch=ch.model_copy(deep=True)
@@ -259,7 +340,7 @@ def upgrade_exploration(ch):
     if not all(i in scenes and scenes[i].image==original[i].image for i in original):
         return ch
     ids={o.id for s in ch.scenes for o in s.objects}
-    added={"train-table","hotel-counter","room-desk","train-exit","station-exit","hotel-stairs","room-exit","photo"}
+    added={"train-table","hotel-counter","room-desk","train-exit","station-exit","hotel-stairs","room-exit","photo","hotel-station","station-train"}
     if not {o.id for s in CONTENT.scenes for o in s.objects if o.id not in added}<=ids:
         return ch
     for sid,source in original.items():
@@ -288,5 +369,112 @@ def upgrade_exploration(ch):
     ch.exploration_version=1
     return ch
 
+def upgrade_exploration(ch):
+    ch=_upgrade_exploration_v1(ch)
+    if ch.exploration_version>=2: return ch
+    original={s.id:s for s in CONTENT.scenes}
+    scenes={s.id:s for s in ch.scenes}
+    if not all(i in scenes and scenes[i].image==original[i].image for i in original): return ch
+    objects={o.id:o for s in ch.scenes for o in s.objects}
+    if not {g.target for g in CONTENT.guides}<=objects.keys(): return ch
+    ch=ch.model_copy(deep=True)
+    scenes={s.id:s for s in ch.scenes}
+    objects={o.id:o for s in ch.scenes for o in s.objects}
+    if "envelope" not in ch.notes:
+        ch.notes["envelope"]=CONTENT.notes["envelope"]
+        objects["envelope"].grants.append("n:envelope")
+    if "receipt-ready" not in ch.notes and any(w.id=="receipt" for w in ch.waits):
+        ch.notes["receipt-ready"]=CONTENT.notes["receipt-ready"]
+        wait=next(w for w in ch.waits if w.id=="receipt")
+        if "n:receipt-ready" not in wait.grants: wait.grants.append("n:receipt-ready")
+    objects["secret"].detail=True
+    # Update default dependencies while retaining independently edited content.
+    for id,old in {"assemble":["f:ticket","f:paper","f:case","f:envelope"],
+                   "lock":["f:roomletter","i:tag"]}.items():
+        if objects[id].requires==old: objects[id].requires=list(next(o for s in CONTENT.scenes for o in s.objects if o.id==id).requires)
+    if scenes["hotel"].requires==["p:schedule","f:klara","f:glass","f:tag","f:stranger"]:
+        scenes["hotel"].requires=["p:schedule","f:klara"]
+    for id in ("assemble","ledger","lock","train-exit","station-exit","hotel-stairs"):
+        if not objects[id].locked_hint:
+            objects[id].locked_hint=next(o for s in CONTENT.scenes for o in s.objects if o.id==id).locked_hint
+    for sid,id in (("hotel","hotel-station"),("station","station-train")):
+        if id not in objects:
+            scenes[sid].objects.append(next(o for o in next(s for s in CONTENT.scenes if s.id==sid).objects if o.id==id).model_copy(deep=True))
+    if objects["station-exit"].rect==(.87,.27,.11,.18): objects["station-exit"].rect=(.95,.28,.045,.24)
+    if not ch.guides: ch.guides=[g.model_copy(deep=True) for g in CONTENT.guides]
+    ch.exploration_version=2
+    return ch
+
 # Register another validated chapter here without changing the engine.
 CHAPTERS = {"belmor": CONTENT}
+
+# Author's proposed continuation. Only the authenticated sandbox receives this outline.
+# These entries are not playable chapters and do not affect progress or rewards.
+BELMOR_DRAFT_MAP = [
+    ("Ужин без хозяина", "Вилла, галерея"),
+    ("Чужое имя", "Отель, набережная"),
+    ("Запись в архиве", "Муниципальный архив"),
+    ("Посылка из порта", "Порт, склад"),
+    ("Вечерняя бухта", "Галерея, мастерская"),
+    ("Последние минуты", "Вилла, коридор, галерея"),
+    ("Перед встречей", "Отель, архив, вилла"),
+    ("Развязка", "Вилла, галерея"),
+]
+
+# Alternate compositions for the bundled illustrations. Coordinates are normalized
+# within each image, while the original scene rectangles remain unchanged.
+TRAIN_VISUALS = {
+    "portrait": "/game-train-portrait-v1.webp",
+    "focus_images": {"train-table": "/game-train-table-v1.webp"},
+    "portrait_focus_images": {"train-table": "/game-train-table-portrait-v1.webp"},
+    "portrait_rects": {
+        "train-table": (.06,.50,.62,.27), "key": (.76,.74,.08,.04),
+        "case": (.63,.10,.21,.05), "train-exit": (.90,.06,.09,.38),
+    },
+    "view_rects": {
+        "ticket": (.05,.60,.34,.27), "envelope": (.335,.38,.30,.26),
+        "paper": (.60,.29,.38,.40), "assemble": (.115,.375,.18,.21),
+    },
+    "portrait_view_rects": {
+        "assemble": (.12,.26,.26,.14), "envelope": (.40,.36,.42,.16),
+        "ticket": (.05,.54,.43,.15), "paper": (.43,.54,.53,.33),
+    },
+}
+
+# Portrait compositions use their own hit areas. The original landscape
+# coordinates remain the source of truth for older content and saved games.
+SCENE_VISUALS = {
+    "train": TRAIN_VISUALS,
+    "station": {
+        "portrait": "/game-station-portrait-v1.webp",
+        "portrait_rects": {
+            "glass": (.20,.79,.20,.055), "clock": (.66,.10,.20,.14),
+            "schedule": (.66,.10,.20,.14), "tag": (.65,.63,.08,.08),
+            "stranger": (.83,.365,.10,.13), "klara": (.17,.33,.13,.32),
+            "station-exit": (.82,.28,.16,.12), "station-train": (0,.24,.14,.36),
+        },
+    },
+    "hotel": {
+        "portrait": "/game-hotel-portrait-v1.webp",
+        "portrait_focus_images": {"hotel-counter": "/game-hotel-counter-portrait-v1.webp"},
+        "portrait_rects": {
+            "laurent": (.48,.19,.27,.25), "hotel-counter": (.04,.43,.92,.10),
+            "hotel-stairs": (.08,.12,.12,.20), "hotel-station": (0,.32,.06,.10),
+        },
+        "portrait_view_rects": {
+            "ledger": (.01,.31,.59,.25), "envelopes": (.43,.50,.53,.23),
+        },
+    },
+    "room": {
+        "portrait": "/game-room-portrait-v1.webp",
+        "portrait_focus_images": {"room-desk": "/game-room-desk-portrait-v1.webp"},
+        "portrait_rects": {
+            "room-desk": (.15,.36,.83,.20), "secret": (0,.57,.27,.25),
+            "chronology": (.50,.18,.34,.12), "room-exit": (0,.06,.12,.22),
+        },
+        "portrait_view_rects": {
+            "roomletter": (.09,.40,.42,.16), "lock": (.55,.34,.36,.19),
+            "cipher": (.36,.55,.31,.14), "drawer": (.07,.79,.84,.12),
+        },
+    },
+}

@@ -43,6 +43,14 @@ npm run dev
 
 Если Vite не может читать родительские каталоги в ограниченной среде Windows, используй `npm run build` и `npx vite preview --configLoader native --host 127.0.0.1 --port 5173`. После изменений пересобери frontend.
 
+## Локальный Docker на порту 8010
+
+В PowerShell из корня проекта запусти `./tools/build-local-docker.ps1`. Скрипт собирает образы через временный ASCII-путь и запускает приложение по адресу http://127.0.0.1:8010.
+
+При первом запуске создаётся отдельная копия SQLite в `.docker-local/data` вместе с загруженными файлами. Повторная сборка сохраняет данные Docker. Изменения в этой копии не синхронизируются с `backend/lavzon.db`.
+
+Для остановки используй `docker compose -f compose.local.yaml stop`.
+
 ## Адреса
 
 - Главная — `/`

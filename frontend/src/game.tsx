@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BookOpen, Backpack, Map, ArrowLeft, ChevronRight, Clock, NotebookPen, RotateCcw, Search, ListChecks, CornerUpLeft,
+import { BookOpen, Backpack, Map as MapIcon, ArrowLeft, Clock, NotebookPen, RotateCcw, Search, ListChecks, Menu, CircleHelp, Settings, LogOut, Star,
   Ticket, KeyRound, Newspaper, BriefcaseBusiness, Mail, Tag, ScrollText } from 'lucide-react'
 import { api, post } from './api'
 import { Modal } from './components'
-import { SceneViewer, SceneCrop, detailRect } from './game-scene'
+import { SceneViewer, SceneCrop, detailRect, portraitRect } from './game-scene'
+import { GameAtlas } from './game-atlas'
 import { PuzzleForm } from './game-puzzles'
 import type { GameAction, GameObject, GameResult, GameState } from './game-types'
 import './game.css'
 
-type Panel = 'inventory'|'notes'|'map'|'tasks'|'search'|'waits'|'test'|null
+type Panel = 'inventory'|'notes'|'map'|'tasks'|'waits'|'test'|'menu'|'help'|'objects'|'settings'|'exit'|'item'|null
 const formatTime=(seconds:number)=>{
   const n=Math.max(0,Math.ceil(seconds))
   return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':')
@@ -22,14 +23,35 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
   const [finalNote,setFinalNote]=useState(''),[readNotes,setReadNotes]=useState(0)
   const [villaNote,setVillaNote]=useState(false)
   const [detail,setDetail]=useState<GameObject|null>(null)
+  const [useObject,setUseObject]=useState<GameObject|null>(null),[inspected,setInspected]=useState('')
+  const [reply,setReply]=useState<{name:string;text:string}|null>(null)
+  const [reading,setReading]=useState<{name:string;text:string}|null>(null)
+  const [readingFromNotes,setReadingFromNotes]=useState(false)
+  const [guideHint,setGuideHint]=useState(''),[idle,setIdle]=useState(false),[sceneTitle,setSceneTitle]=useState('')
+  const [reduced,setReduced]=useState(()=>localStorage.getItem('game-reduced-motion')==='true')
+  const sceneSeen=useRef(new Set<string>())
+  const lastWaits=useRef<string[]|null>(null)
   const [clock,setClock]=useState(Date.now()/1000)
   const busyRef=useRef(false),offset=useRef(0),waitRefresh=useRef(0)
   const previewStarted=useRef(false)
+  const opened=useRef(false)
+  const returnFocus=useRef<string|null>(null)
   const suffix=sandbox?'?sandbox=true':''
-  const accept=useCallback((g:GameState)=>{offset.current=g.server_now-Date.now()/1000;setClock(Date.now()/1000);setGame(g)},[])
+  const accept=useCallback((g:GameState)=>{
+    if(lastWaits.current?.includes('receipt')&&!g.waits.some(w=>w.id==='receipt')&&g.notes.some(n=>n.id==='receipt-ready'))
+      setNotice('Лоран нашёл квитанцию. Запись добавлена в блокнот.')
+    lastWaits.current=g.waits.map(w=>w.id)
+    offset.current=g.server_now-Date.now()/1000;setClock(Date.now()/1000);setGame(g)
+  },[])
   const reload=useCallback(()=>{
-    api<GameState>('/game/belmor'+(sandbox?'?sandbox=true':'')).then(accept).catch(e=>setError(e.message))
-  },[sandbox,accept])
+    api<GameState>('/game/belmor'+(sandbox?'?sandbox=true':'')).then(async g=>{
+      if(!Array.isArray(g.tips)||!Array.isArray(g.learned)||!Array.isArray(g.waits))
+        throw new Error('Сервер игры устарел. Перезапусти FastAPI и нажми «Повторить».')
+      setError('')
+      accept(g)
+      if(!opened.current){opened.current=true;setPlaying(g.started)}
+    }).catch(e=>setError(e instanceof TypeError?'Нет связи с сервером. Проверь соединение и повтори попытку.':e.message))
+  },[sandbox,accept,suffix])
   useEffect(()=>{reload();const fn=()=>{if(document.visibilityState==='visible')reload()}
     document.addEventListener('visibilitychange',fn);return()=>document.removeEventListener('visibilitychange',fn)},[reload])
   useEffect(()=>{
@@ -50,6 +72,27 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
       waitRefresh.current=Date.now();reload()
     }
   },[game?.ends_at,game?.ready,game?.waits,clock,remaining,reload])
+  useEffect(()=>{
+    setGuideHint('')
+  },[game?.guide?.id])
+  useEffect(()=>{
+    setIdle(false)
+    if(!playing||!game?.guide||panel||detail||useObject||game.active||finalNote)return
+    const timer=setTimeout(()=>setIdle(true),75000)
+    return()=>clearTimeout(timer)
+  },[playing,game?.guide?.id,game?.version,panel,detail,useObject,game?.active,finalNote])
+  useEffect(()=>{
+    if(!playing||!game||sceneSeen.current.has(game.scene.id)){setSceneTitle('');return}
+    sceneSeen.current.add(game.scene.id);setSceneTitle(game.scene.title)
+    const timer=setTimeout(()=>setSceneTitle(''),2600)
+    return()=>clearTimeout(timer)
+  },[playing,game?.scene.id])
+  useEffect(()=>{
+    if(!returnFocus.current||busy||detail||useObject||reading||panel||reply||finalNote||villaNote||game?.active)return
+    const source=document.querySelector<HTMLButtonElement>('[data-scene-object="'+CSS.escape(returnFocus.current)+'"]')
+    returnFocus.current=null
+    source?.focus({preventScroll:true})
+  },[busy,detail,useObject,reading,panel,reply,finalNote,villaNote,game,playing])
   async function action(a:GameAction):Promise<GameResult|null> {
     if(!game||busyRef.current)return null
     busyRef.current=true;setBusy(true);setError('')
@@ -57,25 +100,42 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
       const r=await post<GameResult>('/game/belmor/action'+suffix,{...a,version:game.version})
       accept(r.game);if(r.game.stars.length!==game.stars.length&&!sandbox)onWallet()
       return r
-    }catch(e){const msg=(e as Error).message;setError(msg);if(msg.includes('другом устройстве'))reload();return null}
+    }catch(e){const msg=e instanceof TypeError?'Нет связи с сервером. Проверь соединение и повтори попытку.':(e as Error).message;setError(msg);if(msg.includes('другом устройстве'))reload();return null}
     finally{busyRef.current=false;setBusy(false)}
   }
   async function interact(o:GameObject) {
+    returnFocus.current=o.id
+    setIdle(false);setError('');setGuideHint('')
+    if(!o.available){setNotice(o.locked_hint||'Сначала осмотри связанные улики.');return}
+    if(o.uses){
+      if(!game?.items.some(i=>i.id===o.uses)){
+        setNotice(o.id==='assemble'?'Шкатулка заперта. Ключ остался среди дорожных вещей.':'Для мелких записей понадобится лупа на вокзале.')
+        return
+      }
+      setUseObject(o);return
+    }
     if(o.detail&&!o.done){setDetail(o);return}
     await perform(o)
   }
   async function perform(o:GameObject) {
     setHint('');setError('')
-    const r=await action({kind:'interact',target:o.id,item:selected})
-    if(r){setDetail(null);if(r.message)setNotice(r.message)
+    const r=await action({kind:'interact',target:o.id,item:o.uses||selected})
+    if(r){setDetail(null);setUseObject(null)
+      if(['envelope','roomletter','secret'].includes(o.id))setReading({name:o.label,text:o.detail_text||r.message})
+      else if(r.message)setNotice(r.message)
       if(o.kind==='travel'||o.kind==='focus')setNotice('')
-      if(o.kind==='travel')setSelected('')}
+      if(o.kind==='travel'){setSelected('');setGuideHint('')}}
   }
   async function enter(id:string){
     const r=await action({kind:'scene',target:id})
     if(r){setPlaying(true);setPanel(null);setHint('');setSelected('');setNotice('');setDetail(null)}
   }
   async function closeActive(){setHint('');await action({kind:'close'})}
+  async function getGuideHint(){
+    if(!game?.guide)return
+    const r=await action({kind:'guide_hint',target:game.guide.id})
+    if(r)setGuideHint(r.message)
+  }
   async function debug(kind:'reset'|'jump'|'solve'|'advance_time'|'advance_wait'|'answers',target='') {
     if(!game||!sandbox||busyRef.current)return
     busyRef.current=true;setBusy(true);setError('')
@@ -98,72 +158,130 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
     <p role={error?'alert':'status'}>{error||'Открываем дело…'}</p>{error&&<button onClick={reload}>Повторить</button>}</div>
   const active=playing?game.active:null
   const item=game.items.find(i=>i.id===selected)
-  const goal=game.tasks.find(t=>!t.optional&&['доступно','в процессе'].includes(t.status))?.title||'Исследуй доступные сцены'
-  return <div className="game-shell">
+  const goal=game.guide?.goal||'Основное расследование завершено. Можно продолжить осмотр.'
+  const useItem=game.items.find(i=>i.id===useObject?.uses)
+  const firstTable=game.guide?.id==='envelope'&&game.scene.id==='train'&&!game.focus
+  const focusArt=(o:GameObject)=>{
+    const parent=game.scene.objects.find(p=>p.id===o.parent)
+    const upright=window.matchMedia('(max-width: 1000px) and (orientation: portrait)').matches
+    if(parent?.portrait_focus_image&&o.portrait_view_rect&&upright)
+      return {image:parent.portrait_focus_image,rect:detailRect(o.portrait_view_rect,1.25)}
+    if(game.scene.portrait_image&&o.portrait_rect&&upright)
+      return {image:game.scene.portrait_image,rect:detailRect(o.portrait_rect)}
+    return parent?.focus_image&&o.view_rect
+      ?{image:parent.focus_image,rect:detailRect(o.view_rect,1.25)}
+      :{image:game.scene.image,rect:detailRect(o.rect)}
+  }
+  const itemArt:Record<string,{image:string;rect:[number,number,number,number]}>= {
+    ticket:{image:'/game-train-table-v1.webp',rect:[.04,.59,.36,.29]},
+    paper:{image:'/game-train-table-v1.webp',rect:[.60,.29,.38,.40]},
+    envelope:{image:'/game-train-table-v1.webp',rect:[.335,.38,.30,.26]},
+    key:{image:'/game-train.webp',rect:[.80,.69,.15,.13]},
+    case:{image:'/game-train-portrait-v1.webp',rect:[.61,.08,.25,.10]},
+    glass:{image:'/game-station.webp',rect:[.18,.78,.17,.13]},
+    tag:{image:'/game-station.webp',rect:[.74,.61,.09,.16]},
+  }
+  const noteSource:Record<string,string>={envelope:'envelope',cipher:'invitation'}
+  return <div className={'game-shell'+(playing?' is-playing':'')+(reduced?' game-reduced':'')}>
+    {!playing&&
     <header className="game-header">
       <button className="game-back" aria-label={playing?'Главы':'ЛавBerries'} onClick={()=>playing?setPlaying(false):onExit()}><ArrowLeft size={20}/><span>{playing?'Главы':'ЛавBerries'}</span></button>
       <div className="game-header-title"><b>Тайны Белки</b><span>{playing?'Глава I':'Убийство на Ривьере'}</span></div>
       {sandbox&&<button className="game-plain test-control" onClick={()=>setPanel('test')}>Тест</button>}
-    </header>
+    </header>}
     {error&&!playing&&<div className="game-error" role="alert">{error} <button onClick={()=>{setError('');reload()}}>Обновить</button></div>}
-    {!playing ? <main className="game-menu">
-      <div className="game-cover"><img src="/game-train.webp" alt="Купе поезда на Французской Ривьере"/><div><span>Французская Ривьера · 1932</span><h1>{game.chapter.story}</h1></div></div>
-      <section className="game-chapter"><div className="chapter-number">Глава I</div><h2>{game.chapter.title}</h2><p>{game.chapter.description}</p>
-        <div className="game-stars" aria-label={'Звёзд '+game.stars.length+' из 3'}>{[0,1,2].map(i=><span key={i} className={game.stars.includes(i)?'earned':''}>★</span>)}</div>
-        <p>Заработано {game.earned} ЛК{sandbox?' в тесте':''}</p>
-        <button className="game-action" disabled={busy} onClick={()=>enter(game.scene.id)}>{game.started?'Продолжить':'Начать главу'} <ChevronRight size={19}/></button>
+    {!playing ? <main className="chapter-cover">
+      <div className="chapter-cover-art"><picture>
+        <source media="(max-width: 700px) and (orientation: portrait)" srcSet="/game-train-portrait-v1.webp"/>
+        <img src="/game-train.webp" alt="Купе поезда на Французской Ривьере"/>
+      </picture></div>
+      <section className="chapter-cover-copy">
+        <p className="chapter-kicker">Тайны Белки</p>
+        <h1>{game.chapter.story}</h1>
+        <h2>{game.chapter.title}</h2>
+        <p>{game.chapter.description}</p>
+        {game.started&&<div className="chapter-stars" aria-label={'Звёзд '+game.stars.length+' из 3'}>
+          {[0,1,2].map(i=><Star key={i} size={20} fill={game.stars.includes(i)?'currentColor':'none'} aria-hidden="true"/>)}
+          <span>{game.earned} ЛК</span>
+        </div>}
+        <button className="game-action" disabled={busy} onClick={()=>void enter(game.scene.id)}>{game.started?'Продолжить':'Начать главу'}</button>
         {game.ends_at&&<p className="game-muted">{ready?'Глава завершена':'До ужина '+formatTime(remaining)}</p>}
       </section>
-    </main> : <main className="game-play">
-      <div className="game-scene-heading"><div><h1>{game.focus?game.scene.objects.find(o=>o.id===game.focus)?.label:game.scene.title}</h1>
-        <p className="game-current-goal">{goal}</p></div>
-        {game.focus&&<button className="game-plain" disabled={busy} onClick={async()=>{await action({kind:'close_focus'});setNotice('')}}><CornerUpLeft size={19}/> Назад</button>}</div>
-      {game.ends_at&&<section className="dinner-note" role={ready?'status':undefined}><Clock size={23}/><div>
-        <h2>{ready?'Глава завершена':'До начала ужина'}</h2>
-        <p>{ready?'Лоран передал весть от Верне. Можно отправляться на виллу.':formatTime(remaining)+' · Лоран сообщит, когда можно отправиться на виллу.'}</p>
-        {ready&&<button className="game-action" disabled={busy} onClick={async()=>{
-          const r=await action({kind:'depart'});if(r)setVillaNote(true)
-        }}>{game.departed?'Перечитать записку':'Отправиться на виллу'}</button>}
-        {remaining<=0&&!game.ready&&<button onClick={reload}>Обновить состояние</button>}
-      </div></section>}
-      <div className="game-stage-column">
-        <SceneViewer key={game.scene.id+':'+(game.focus||'')} scene={game.scene} focus={game.focus} onObject={interact} busy={busy}/>
-        {item&&<div className="selected-item"><Backpack size={17}/> Выбрано · {item.name}
-          <button onClick={()=>setSelected('')}>Убрать</button></div>}
+    </main> : <main className="game-play" onPointerDown={()=>setIdle(false)}>
+      <SceneViewer key={game.scene.id+':'+(game.focus||'')} scene={game.scene} focus={game.focus}
+        guideTarget={firstTable?'train-table':game.guide?.target||null} onObject={interact} busy={busy}
+        onPan={()=>{if(!game.learned.includes('pan')&&!busy)void action({kind:'dismiss_tip',target:'pan'})}}/>
+      <div className="game-hud-top">
+        <button className="hud-icon" aria-label={game.focus?'Назад к сцене':'Выйти из сцены'} disabled={busy} onClick={async()=>{
+          if(game.focus){await action({kind:'close_focus'});setNotice('')}else setPanel('exit')
+        }}><ArrowLeft size={22}/></button>
+        <span className="game-location">{game.scene.objects.find(o=>o.id===game.focus)?.label||game.scene.title}</span>
+        <button className="hud-icon" aria-label="Меню игры" onClick={()=>setPanel('menu')}><Menu size={22}/></button>
       </div>
-      <nav className="game-dock" aria-label="Инструменты расследования">
-        <button aria-label="Инвентарь" onClick={()=>setPanel('inventory')}><Backpack size={21}/><span>Инвентарь</span></button>
-        <button aria-label="Блокнот" className={game.notes.length>readNotes?'has-notes':''} onClick={()=>{setReadNotes(game.notes.length);setPanel('notes')}}><NotebookPen size={21}/><span>Блокнот</span></button>
-        <button aria-label="Карта сцен" onClick={()=>setPanel('map')}><Map size={21}/><span>Карта</span></button>
-        <button aria-label="Задания" onClick={()=>setPanel('tasks')}><ListChecks size={21}/><span>Задания</span></button>
-        {game.scene.search.length>0&&<button onClick={()=>setPanel('search')}><Search size={21}/><span>Поиск {game.scene.search.filter(s=>s.found).length}/{game.scene.search.length}</span></button>}
-        {game.waits.length>0&&<button onClick={()=>setPanel('waits')}><Clock size={21}/><span>Ожидание</span></button>}
-      </nav>
+      {sceneTitle&&!game.focus&&<div className="scene-title" role="status">{sceneTitle}</div>}
+      <div className="game-hud-bottom">
+        <div className="game-guidance">
+          <div className="goal-copy">
+            {firstTable&&<small>В окне мелькает берег. Скоро Бельмор.</small>}
+            <p>{firstTable?'Осмотри столик у окна.':goal}</p>
+            {game.guide?.waiting&&game.waits.map(w=><small key={w.id}><Clock size={14}/> {formatTime(w.ends_at-clock-offset.current)}</small>)}
+            {guideHint&&<small role="status">{guideHint}</small>}
+            {idle&&!guideHint&&<small>Нужна подсказка? Нажми знак вопроса.</small>}
+          </div>
+          {game.guide&&!game.guide.waiting&&<button className="hud-icon" aria-label="Подсказка к цели" disabled={busy} onClick={getGuideHint}><CircleHelp size={20}/></button>}
+          {ready&&<button className="hud-icon" aria-label="Отправиться на виллу" disabled={busy} onClick={async()=>{
+            const r=await action({kind:'depart'});if(r)setVillaNote(true)
+          }}><LogOut size={20}/></button>}
+        </div>
+        <nav className="game-dock" aria-label="Инструменты расследования">
+          <button aria-label="Инвентарь" onClick={()=>setPanel('inventory')}><Backpack size={22}/><span>{item?item.name:'Инвентарь'}</span></button>
+          <button aria-label="Блокнот" className={game.notes.length>readNotes?'has-notes':''} onClick={()=>{setReadNotes(game.notes.length);setPanel('notes')}}><NotebookPen size={22}/><span>Блокнот</span></button>
+        </nav>
+      </div>
     </main>}
     {playing&&!active&&!panel&&notice&&<div className="game-toast" role="status">{notice}<button onClick={()=>setNotice('')} aria-label="Закрыть сообщение">×</button></div>}
     {playing&&error&&!active&&!detail&&!panel&&<div className="game-toast game-toast-error" role="alert">{error}
       <button onClick={()=>{setError('');reload()}} aria-label="Закрыть ошибку">×</button></div>}
     {detail&&<Modal title={detail.label} onClose={()=>setDetail(null)}>
-      <SceneCrop image={game.scene.image} rect={detailRect(detail.rect)} label={detail.label}/>
+      <SceneCrop {...focusArt(detail)} label={detail.label}/>
       {detail.detail_text&&<p className="detail-caption">{detail.detail_text}</p>}
-      <button className="game-action" disabled={busy} onClick={()=>perform(detail)}>{detail.kind==='pick'?'Подобрать':detail.kind==='puzzle'?'Изучить журнал':'Осмотреть'}</button>
+      <button className="game-action" disabled={busy} onClick={()=>perform(detail)}>{detail.id==='envelope'?'Открыть конверт':detail.kind==='pick'?'Подобрать':detail.kind==='puzzle'?'Изучить журнал':'Осмотреть'}</button>
       {error&&<p role="alert" className="game-error">{error}</p>}
     </Modal>}
-    {active?.type==='puzzle'&&<Modal title={active.puzzle.title} onClose={closeActive}>
-      <PuzzleForm key={active.id} puzzle={active.puzzle} busy={busy} onSolve={async answer=>{
+    {reading&&<Modal title={reading.name} onClose={()=>{setReading(null);if(readingFromNotes)setPanel('notes');setReadingFromNotes(false)}}>
+      <article className="letter-paper"><p>{reading.text}</p><small>Запись сохранена в блокноте</small></article>
+      <button className="game-action" onClick={()=>{setReading(null);if(readingFromNotes)setPanel('notes');setReadingFromNotes(false)}}>{readingFromNotes?'К блокноту':reading.name==='Карман чемодана'?'Убрать квитанцию':'Убрать письмо'}</button>
+    </Modal>}
+    {useObject&&useItem&&<Modal title={useObject.label} onClose={()=>setUseObject(null)}>
+      <SceneCrop {...focusArt(useObject)} label={useObject.label}/>
+      <p>Подходящий предмет найден. Применить «{useItem.name}»?</p>
+      <button className="game-action" disabled={busy} onClick={()=>perform(useObject)}>Применить · {useItem.name}</button>
+      {error&&<p role="alert" className="game-error">{error}</p>}
+    </Modal>}
+    {active?.type==='puzzle'&&!panel&&!reading&&<Modal title={active.puzzle.title} onClose={closeActive}>
+      <PuzzleForm key={active.id} puzzle={active.puzzle} busy={busy} draftKey={'game-puzzle:'+game.chapter.id+':'+active.id} onSolve={async answer=>{
         const r=await action({kind:'solve',target:active.id,answer});if(r){setHint('');setSelected('')
+          sessionStorage.removeItem('game-puzzle:'+game.chapter.id+':'+active.id)
           if(active.puzzle.id==='cipher')setFinalNote(r.game.notes.find(n=>n.id==='final')?.text||'')
           else setNotice(r.message)}
       }}/>
       <button className="game-plain" disabled={busy} onClick={async()=>{const r=await action({kind:'hint',target:active.id});if(r)setHint(r.message)}}>Получить подсказку</button>
+      {game.notes.length>0&&<button className="game-plain" onClick={()=>setPanel('notes')}>Сверить блокнот</button>}
       {hint&&<p className="hint-note" role="status">{hint}</p>}{error&&<p className="game-error" role="alert">{error}</p>}
       {sandbox&&<button className="game-plain" onClick={()=>debug('solve')}>Решить в тесте</button>}
     </Modal>}
-    {active?.type==='talk'&&<Modal title={active.title} onClose={closeActive}>
-      <p>О чём спросишь?</p>{active.choices.map(c=><button className="game-option" key={c.id} onClick={async()=>{
-        const r=await action({kind:'talk',target:active.id,choice:c.id});if(r)setNotice(r.message)
+    {active?.type==='talk'&&!panel&&!reading&&<Modal title={active.title} onClose={closeActive}>
+        <div className="dialogue-portrait"><SceneCrop image={game.scene.portrait_image&&window.matchMedia('(max-width: 1000px) and (orientation: portrait)').matches?game.scene.portrait_image:game.scene.image}
+          rect={portraitRect((window.matchMedia('(max-width: 1000px) and (orientation: portrait)').matches?game.scene.objects.find(o=>o.id===active.id)?.portrait_rect:null)||game.scene.objects.find(o=>o.id===active.id)?.rect||[0,0,1,1])} label={active.title}/></div>
+      <p className="dialogue-prompt">О чём спросишь?</p>{active.choices.map(c=><button className="dialogue-choice" key={c.id} onClick={async()=>{
+        const r=await action({kind:'talk',target:active.id,choice:c.id})
+        if(r)setReply({name:active.id==='klara'?'Клара Вальмон':active.id==='laurent'?'Лоран':active.title,text:r.message})
       }}>{c.text}</button>)}
       {error&&<p role="alert" className="game-error">{error}</p>}
+    </Modal>}
+    {reply&&<Modal title={reply.name} onClose={()=>setReply(null)}>
+      <p className="dialogue-reply">«{reply.text}»</p>
+      <button className="game-action" onClick={()=>setReply(null)}>Продолжить</button>
     </Modal>}
     {finalNote&&<Modal title="Записка Верне" onClose={()=>setFinalNote('')}>
       <p className="notebook-entry">{finalNote}</p><button className="game-action" onClick={()=>setFinalNote('')}>Убрать в блокнот</button>
@@ -179,27 +297,68 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
       {game.items.length?game.items.map(i=>{const Icon=itemIcons[i.id as keyof typeof itemIcons]||Backpack
         return <div className="inventory-item inventory-entry" key={i.id}><span className="item-emblem"><Icon size={25}/></span>
           <div><b>{i.name}</b><p>{i.description}</p>
-          <button className="game-plain" onClick={()=>{setSelected(i.id);setPanel(null)}}>{selected===i.id?'Выбрано':'Выбрать предмет'}</button></div></div>
+          <div className="item-actions"><button className="game-plain" onClick={()=>{setInspected(i.id);setPanel('item')}}>Осмотреть</button>
+          <button className="game-plain" onClick={()=>{setSelected(i.id);setPanel(null)}}>{selected===i.id?'Выбрано':'Выбрать'}</button></div></div></div>
       }):<p>Пока ничего не найдено.</p>}
     </Modal>}
-    {panel==='notes'&&<Modal title="Блокнот расследования" onClose={()=>setPanel(null)}>
-      {game.notes.length?game.notes.map(n=><p className="notebook-entry" key={n.id}>{n.text}</p>):<p>Новые улики появятся здесь.</p>}
+    {panel==='item'&&<Modal title={game.items.find(i=>i.id===inspected)?.name||'Предмет'} onClose={()=>setPanel('inventory')}>
+      {itemArt[inspected]&&<SceneCrop {...itemArt[inspected]} label={game.items.find(i=>i.id===inspected)?.name||'Предмет'}/>}
+      <div className="inventory-item"><span className="item-emblem">{(()=>{
+        const Icon=itemIcons[inspected as keyof typeof itemIcons]||Backpack;return <Icon size={28}/>
+      })()}</span><p>{game.items.find(i=>i.id===inspected)?.description}</p></div>
+      <button className="game-action" onClick={()=>{setSelected(inspected);setPanel(null)}}>Выбрать предмет</button>
+      <button className="game-plain" onClick={()=>setPanel('inventory')}>К инвентарю</button>
     </Modal>}
-    {panel==='map'&&<Modal title="Карта сцен" onClose={()=>setPanel(null)}>
-      {game.map.map((s,i)=><button className="map-stop" key={s.id} disabled={!s.available||busy} onClick={()=>enter(s.id)}>
-        <span>{i+1}</span><b>{s.title}</b><small>{s.id===game.scene.id?'Сейчас':s.available?(s.visited?'Посещено':'Доступно'):'Закрыто'}</small></button>)}
+    {panel==='notes'&&<Modal title="Блокнот расследования" onClose={()=>setPanel(null)}>
+      {game.notes.length?game.notes.map(n=><article className="notebook-entry" key={n.id}>
+        <small>{['laurent','klara','station'].includes(n.id)?'Персонажи':['route','cipher','lock','final','register','secret'].includes(n.id)?'Документы':'Наблюдения'}</small>
+        <p>{n.text}</p>
+        {game.items.some(i=>i.id===noteSource[n.id])&&<button className="game-plain" onClick={()=>{
+          const source=game.items.find(i=>i.id===noteSource[n.id])!
+          setPanel(null);setReadingFromNotes(true);setReading({name:source.name,text:source.description})
+        }}>Открыть источник</button>}</article>):<p>Новые улики появятся здесь.</p>}
+    </Modal>}
+      {panel==='map'&&<Modal title="Карта Бельмора" className="game-atlas-dialog" onClose={()=>setPanel(null)}>
+        <GameAtlas game={game} busy={busy} onEnter={id=>void enter(id)}/>
     </Modal>}
     {panel==='tasks'&&<Modal title="Задания" onClose={()=>setPanel(null)}>
       {game.tasks.map(t=><div className="inventory-item" key={t.id}><b>{t.title}</b>
         {t.description&&<p>{t.description}</p>}<p>{t.optional?'Дополнительное · ':''}{t.status}</p>
         {t.reward!==null&&<small>Награда за звезду · {t.reward} ЛК</small>}</div>)}
     </Modal>}
-    {panel==='search'&&<Modal title="Поиск предметов" onClose={()=>setPanel(null)}>
-      <ul className="search-list">{game.scene.search.map(s=><li key={s.id} className={s.found?'found':''}><span>{s.found?'✓':'○'}</span>{s.text}</li>)}</ul>
-      <button className="game-plain" disabled={busy} onClick={async()=>{
-        const next=game.scene.search.find(s=>!s.found)
-        if(next){const r=await action({kind:'hint',target:next.id});if(r)setHint(next.text+' · '+r.message)}
-      }}>Получить подсказку</button>{hint&&<p className="hint-note" role="status">{hint}</p>}
+    {panel==='menu'&&<Modal title="Меню игры" onClose={()=>setPanel(null)}>
+      <div className="game-menu-list">
+        <button onClick={()=>setPanel('map')}><MapIcon size={19}/> Карта</button>
+        <button onClick={()=>setPanel('tasks')}><ListChecks size={19}/> Задания</button>
+        <button onClick={()=>setPanel('settings')}><Settings size={19}/> Настройки</button>
+        <button onClick={()=>setPanel('help')}><CircleHelp size={19}/> Помощь</button>
+        {game.waits.length>0&&<button onClick={()=>setPanel('waits')}><Clock size={19}/> Ожидание</button>}
+        {sandbox&&<button onClick={()=>setPanel('test')}>Тестовый режим</button>}
+        <button onClick={()=>setPanel('exit')}><LogOut size={19}/> Выход</button>
+      </div>
+    </Modal>}
+    {panel==='help'&&<Modal title="Помощь" onClose={()=>setPanel(null)}>
+        <p>Касайся предметов в сцене. Двойное касание меняет масштаб, щипок приближает и отдаляет. Увеличенную сцену можно двигать пальцем.</p>
+      {game.guide&&<button className="game-action" disabled={busy} onClick={async()=>{
+        await getGuideHint();setPanel(null)
+      }}>Подсказка к цели</button>}
+      <button className="game-plain" onClick={()=>setPanel('objects')}>Доступные объекты сцены</button>
+    </Modal>}
+    {panel==='objects'&&<Modal title="Объекты сцены" onClose={()=>setPanel(null)}>
+      {game.scene.objects.filter(o=>o.parent===(game.focus||'')&&(!o.done||['focus','talk','travel'].includes(o.kind))).map(o=>
+        <button className="map-stop" key={o.id} onClick={()=>{setPanel(null);void interact(o)}}>{o.label}</button>)}
+      <button className="game-plain" onClick={()=>setPanel('help')}>К помощи</button>
+    </Modal>}
+    {panel==='settings'&&<Modal title="Настройки" onClose={()=>setPanel(null)}>
+      <label className="game-option"><input type="checkbox" checked={reduced} onChange={e=>{
+        setReduced(e.target.checked);localStorage.setItem('game-reduced-motion',String(e.target.checked))
+      }}/> Уменьшить движение</label>
+      <button className="game-plain" onClick={()=>setPanel('menu')}>К меню</button>
+    </Modal>}
+    {panel==='exit'&&<Modal title="Выйти из сцены?" onClose={()=>setPanel(null)}>
+      <p>Прогресс сохранён автоматически.</p>
+      <button className="game-action" onClick={()=>{setPanel(null);setPlaying(false)}}>К списку глав</button>
+      <button className="game-plain" onClick={()=>setPanel(null)}>Продолжить расследование</button>
     </Modal>}
     {panel==='waits'&&<Modal title="Сюжетные ожидания" onClose={()=>setPanel(null)}>
       {game.waits.map(w=><p className="notebook-entry" key={w.id}>{w.title} · {formatTime(w.ends_at-clock-offset.current)}</p>)}
