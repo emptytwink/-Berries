@@ -23,10 +23,11 @@ function segment(a:Point,b:Point) {
   return 'M '+x1+' '+y1+' Q '+((x1+x2)/2+18)+' '+((y1+y2)/2-12)+' '+x2+' '+y2
 }
 
-type AtlasProps={game:GameState;busy:boolean;onEnter:(id:string)=>void;lobby?:boolean}
+type AtlasProps={game:GameState;busy:boolean;onEnter:(id:string)=>void;onChapter?:(slug:string)=>void;lobby?:boolean}
 
 export function GameAtlas(props:AtlasProps) {
   const [mode,setMode]=useState<'chapters'|'places'>((props.game.chapter_route?.length||0)>1?'chapters':'places')
+  if(props.game.chapter.slug==='villa')return <VillaAtlas {...props}/>
   return <div className="atlas-views">
     {(props.game.chapter_route?.length||0)>1&&<nav className="atlas-tabs" aria-label="Вид карты">
       <button aria-pressed={mode==='chapters'} onClick={()=>setMode('chapters')}>Главы</button>
@@ -35,6 +36,22 @@ export function GameAtlas(props:AtlasProps) {
     {mode==='chapters'&&props.game.chapter_route?.length
       ?<ChapterAtlas {...props}/>:<SceneAtlas {...props}/>}
   </div>
+}
+
+function VillaAtlas({game,busy,onEnter}:AtlasProps) {
+  const [selected,setSelected]=useState(game.scene.id)
+  const stop=game.map.find(s=>s.id===selected)
+  return <section className="villa-atlas" aria-label="Маршрут по вилле">
+    <div className="villa-atlas-route">
+      {game.map.map((s,i)=><button key={s.id} type="button" className={s.id===selected?'selected':''}
+        aria-pressed={s.id===selected} onClick={()=>setSelected(s.id)}>
+        <span>{i+1}</span><b>{s.title}</b><small>{s.id===game.scene.id?'Сейчас здесь':s.visited?'Посещено':'Не посещено'}</small>
+      </button>)}
+    </div>
+    <button className="game-action" disabled={busy||!stop?.available} onClick={()=>stop&&onEnter(stop.id)}>
+      {stop?.available?'Перейти к месту':'Сначала дойди до места'}
+    </button>
+  </section>
 }
 
 const chapterPoints:Position[]=[
@@ -49,7 +66,7 @@ const chapterPoints:Position[]=[
   {wide:[.22,.12],portrait:[.28,.08],label:'right'}
 ]
 
-function ChapterAtlas({game,busy,onEnter,lobby=false}:AtlasProps) {
+function ChapterAtlas({game,busy,onEnter,onChapter,lobby=false}:AtlasProps) {
   const chapters=game.chapter_route||[]
   const [selected,setSelected]=useState(1)
   const chosen=chapters.find(c=>c.number===selected)||chapters[0]
@@ -91,7 +108,10 @@ function ChapterAtlas({game,busy,onEnter,lobby=false}:AtlasProps) {
         <h3>{chosen.title}</h3>
         <p>{chosen.locations}</p>
       </div>
-      <button className="game-action" disabled={!chosen.playable||busy} onClick={()=>onEnter(game.scene.id)}>
+      <button className="game-action" disabled={!chosen.playable||busy} onClick={()=>{
+        if(chosen.slug&&chosen.slug!==game.chapter.slug&&onChapter)onChapter(chosen.slug)
+        else onEnter(game.scene.id)
+      }}>
         {chosen.playable?(lobby?(game.started?'Продолжить':'Начать главу'):'Вернуться к сцене'):'Глава недоступна'}
         {chosen.playable&&<ArrowRight size={18}/>}
       </button>

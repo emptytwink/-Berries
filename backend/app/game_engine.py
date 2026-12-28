@@ -4,6 +4,7 @@ from copy import deepcopy
 from .game_content import Chapter, CHAPTERS, BELMOR_DRAFT_MAP, SCENE_VISUALS, upgrade_exploration
 from .models import GameContent
 from .services import fail, change_wallet
+from .villa_plan import valid_plan, plan_has_solution, DIRS, OPPOSITE
 
 def validate_chapter(ch):
     scenes={s.id:s for s in ch.scenes}
@@ -54,6 +55,38 @@ def validate_chapter(ch):
                     or p.answer[1] not in [o.split(", ")[0] for o in p.options]
                     or not p.answer[2].isdigit()):
                 raise ValueError("Проверь расписание")
+        if p.kind=="plan":
+            if not p.plan: raise ValueError("Нет фрагментов плана")
+            plan=p.plan.model_dump()
+            ids=[piece["id"] for piece in plan["pieces"]]
+            if len(set(ids))!=len(ids) or sum(len(piece["cells"]) for piece in plan["pieces"])!=plan["size"]**2:
+                raise ValueError("Некорректный набор фрагментов")
+            for piece in plan["pieces"]:
+                cells=[(c["x"],c["y"]) for c in piece["cells"]]
+                if len(set(cells))!=len(cells) or min(x for x,y in cells)!=0 or min(y for x,y in cells)!=0:
+                    raise ValueError("Некорректные координаты фрагмента")
+                if any(x>=plan["size"] or y>=plan["size"] for x,y in cells): raise ValueError("Фрагмент вне поля")
+                by_pos=dict(zip(cells,piece["cells"]))
+                seen={cells[0]};queue=list(seen)
+                while queue:
+                    x,y=queue.pop()
+                    for d,(dx,dy) in enumerate(DIRS):
+                        pos=(x+dx,y+dy)
+                        if pos in by_pos:
+                            if by_pos[x,y]["edges"][d]!=by_pos[pos]["edges"][OPPOSITE[d]]:
+                                raise ValueError("Линии внутри фрагмента не совпадают")
+                            if pos not in seen:seen.add(pos);queue.append(pos)
+                if len(seen)!=len(cells): raise ValueError("Фрагмент должен быть связным")
+            labels=[c["label"] for piece in plan["pieces"] for c in piece["cells"] if c["label"]]
+            if not plan["labels"] or sorted(labels)!=sorted(plan["labels"]) or len(set(labels))!=len(labels):
+                raise ValueError("Проверь обозначения помещений")
+            if not plan_has_solution(plan): raise ValueError("План не имеет допустимого решения")
+        if p.kind=="seating" and (len(p.rows)!=3 or len(set(p.options))!=3 or not isinstance(p.answer,list)
+                                  or sorted(p.answer)!=sorted(p.options)):
+            raise ValueError("Некорректная рассадка")
+        if p.kind=="evidence" and (not isinstance(p.answer,list) or len(p.answer)!=2
+                                  or p.answer[0] not in p.rows or p.answer[1] not in p.evidence):
+            raise ValueError("Некорректная запись журнала")
     for t in ch.tasks:
         if t.scene not in scenes: raise ValueError("Сцена задания отсутствует")
         check(t.requires+t.done,known);check(["i:"+i for i in t.items],known)
@@ -119,6 +152,7 @@ def finish_object(st,o):
 def puzzle_for(ch,id):
     return next(p for p in ch.puzzles if p.id==id)
 def correct(p,answer):
+    if p.kind=="plan": return bool(p.plan and valid_plan(p.plan.model_dump(),answer))
     if p.kind in ("code","choice","cipher"):
         return isinstance(answer,str) and answer.strip().upper()==str(p.answer).upper()
     return isinstance(answer,list) and answer==p.answer
@@ -167,7 +201,9 @@ def guide_route(ch,st,current,g):
     if focus:
         return None,"Вернись к сцене.",["Закрой крупный план.","Нажми стрелку назад.","Затем выбери выход из сцены."],True
     if exit_object:
-        goal=TRAVEL_GOALS.get(exit_object.destination,"Перейди в следующую локацию.")
+        goal=TRAVEL_GOALS.get(exit_object.destination,{
+            "villa-hall":"Войди в холл.","villa-corridor":"Пройди в коридор.",
+            "villa-gallery":"Войди в галерею."}.get(exit_object.destination,"Перейди в следующую локацию."))
         if current.id=="train" and exit_object.id=="train-exit":
             hints=[goal,"Кнопка «Выйти на платформу» находится под меню.","Нажми «Выйти на платформу»."]
         else:
@@ -239,6 +275,7 @@ def act(db,ch,st,uid,sandbox,action):
     if kind=="scene":
         s=find_scene(ch,action.target)
         if not s or not meets(s.requires,st): fail("Сцена закрыта",403)
+        if ch.id=="belmor-2" and s.id not in st["visited"]: fail("Сначала дойди до этой локации",403)
         if st["scene"]!=s.id: st["active"]=None;st["focus"]=None
         st["scene"]=s.id
         st["visited"]=sorted(set(st["visited"])|{s.id})
@@ -321,6 +358,12 @@ def view(ch,st,version,sandbox,now=None):
     now=time.time() if now is None else now
     current=find_scene(ch,st["scene"]) or ch.scenes[0]
     visuals=SCENE_VISUALS.get(current.id,{}) if current.image==f"/game-{current.id}.webp" else {}
+    def frame(rects):
+        boxes=[rects.get(o.id,o.rect) for o in current.objects
+               if o.id not in visuals.get("landscape_hud",set())]
+        if not boxes: return [0,0,1,1]
+        x=min(b[0] for b in boxes);y=min(b[1] for b in boxes)
+        return [x,y,max(b[0]+b[2] for b in boxes)-x,max(b[1]+b[3] for b in boxes)-y]
     ts=tokens(st)
     objects=[]
     for o in current.objects:
@@ -330,6 +373,8 @@ def view(ch,st,version,sandbox,now=None):
             available=available and bool(dest and meets(dest.requires,st))
         if not available and not o.locked_hint: continue
         done="f:"+o.id in ts and o.kind!="talk"
+        if ch.id=="belmor-2" and o.id in ("villa-inspector","villa-delorme") and "f:"+o.id in ts:
+            continue
         detail_text=""
         if o.detail:
             detail_text=next((ch.items[t[2:]].get("description","") for t in o.grants
@@ -353,17 +398,18 @@ def view(ch,st,version,sandbox,now=None):
         o=next((o for o in current.objects if o.id==st["active"]),None)
         if o and o.kind=="puzzle":
             p=puzzle_for(ch,o.puzzle)
-            public=p.model_dump(exclude={"answer","hints","error_message"})
+            public={"id":p.id,"kind":p.kind,"title":p.title,"prompt":p.prompt,
+                    "options":p.options,"rows":p.rows,"evidence":p.evidence,
+                    "image":p.image,"image_rect":p.image_rect}
+            if p.kind=="plan" and p.plan: public["plan"]=p.plan.model_dump(mode="json")
             if p.kind=="code": public["code_length"]=len(p.answer)
             active={"id":o.id,"type":"puzzle","puzzle":public}
         elif o and o.kind=="talk":
             active={"id":o.id,"type":"talk","title":o.label,
                     "choices":[{"id":c.id,"text":c.text} for c in o.choices if meets(c.requires,st)]}
     end=st["started_at"]+ch.wait_seconds if st["started_at"] is not None else None
-    return {"chapter":{"id":ch.id,"story":ch.story,"title":ch.title,"description":ch.description},
-          **({"chapter_route":[{"number":1,"title":ch.title,"locations":"Купе, вокзал, отель, номер","playable":True}]
-              +[{"number":i+2,"title":title,"locations":locations,"playable":False}
-                for i,(title,locations) in enumerate(BELMOR_DRAFT_MAP) if sandbox]} if ch.id=="belmor-1" else {}),
+    return {"chapter":{"id":ch.id,"slug":"villa" if ch.id=="belmor-2" else "belmor",
+                       "story":ch.story,"title":ch.title,"description":ch.description},
         "version":version,"sandbox":sandbox,"focus":st.get("focus"),
         "guide":guide_view(ch,st,current),
         "tips":[{"id":t,"text":TIP_TEXT[t]} for t in st.get("tips",[]) if t in TIP_TEXT and t not in st.get("learned",[])],
@@ -371,8 +417,11 @@ def view(ch,st,version,sandbox,now=None):
         "waits":[{"id":w.id,"title":w.title,"ends_at":st.get("waits",{}).get(w.id,0)+w.seconds}
                  for w in ch.waits if w.id in st.get("waits",{}) and "w:"+w.id not in ts],
         "scene":{"id":current.id,"title":current.title,"image":current.image,"portrait_image":visuals.get("portrait"),"objects":objects,
+            "frame":frame(visuals.get("landscape_rects",{})) if ch.id=="belmor-2" else None,
+            "portrait_frame":frame(visuals.get("portrait_rects",{})) if ch.id=="belmor-2" else None,
             "search":[{"id":i,"text":label,"found":"f:"+i in ts} for i,label in current.search.items()]},
-        "map":[{"id":s.id,"title":s.title,"available":meets(s.requires,st),"visited":s.id in st["visited"]} for s in ch.scenes],
+        "map":[{"id":s.id,"title":s.title,"available":meets(s.requires,st) and
+                (ch.id!="belmor-2" or s.id in st["visited"]),"visited":s.id in st["visited"]} for s in ch.scenes],
         "items":[{"id":i,**ch.items[i]} for i in ch.items if "i:"+i in ts],
         "notes":[{"id":n,"text":ch.notes[n]} for n in st["notes"] if n in ch.notes],
         "tasks":[{"id":t.id,"title":t.title,"description":t.description,"optional":t.optional,

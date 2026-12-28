@@ -45,9 +45,25 @@ class Scene(Strict):
     objects: list[Hotspot]
     search: dict[str,str] = {}
 
+class PlanCell(Strict):
+    x: int = Field(ge=0,le=5)
+    y: int = Field(ge=0,le=5)
+    edges: list[Literal[0,1,2]] = Field(min_length=4,max_length=4)
+    label: str = Field(default='',max_length=8)
+
+class PlanPiece(Strict):
+    id: str = Field(pattern=r'^[a-z0-9-]+$')
+    cells: list[PlanCell] = Field(min_length=1,max_length=12)
+
+class PlanData(Strict):
+    size: int = Field(ge=5,le=6)
+    pieces: list[PlanPiece] = Field(min_length=5,max_length=7)
+    openings: list[tuple[int,int,int]]
+    labels: list[str]
+
 class Puzzle(Strict):
     id: str
-    kind: Literal["order","code","choice","match","cipher","photo","timetable"]
+    kind: Literal["order","code","choice","match","cipher","photo","timetable","plan","seating","evidence"]
     title: str
     prompt: str
     options: list[str] = []
@@ -58,6 +74,7 @@ class Puzzle(Strict):
     error_message: str = "Пока не сходится. Проверь улики и попробуй ещё раз."
     image: str = ""
     image_rect: tuple[float,float,float,float] | None = None
+    plan: PlanData | None = None
     @model_validator(mode="after")
     def image_bounds(self):
         if self.image_rect:
@@ -410,6 +427,7 @@ def _upgrade_exploration_v1(ch):
     return ch
 
 def upgrade_exploration(ch):
+    if ch.id!=CONTENT.id: return ch
     # Upgrade only the unchanged default puzzle in saved editions. Custom
     # puzzles and all player progress remain intact.
     replacements={p.id:p for p in (LEGACY_SCHEDULE,LEGACY_LEDGER,LEGACY_ENVELOPES)}
@@ -557,3 +575,34 @@ SCENE_VISUALS = {
         },
     },
 }
+
+SCENE_VISUALS.update({
+    "villa-entrance": {
+        "portrait":"/game-villa-entrance-portrait.webp",
+        "landscape_rects":{"villa-invite":(.30,.62,.09,.07),"villa-enter":(.50,.15,.25,.52)},
+        "portrait_rects":{"villa-invite":(.60,.70,.19,.06),"villa-enter":(.49,.10,.38,.55)}},
+    "villa-hall": {
+        "portrait":"/game-villa-hall-portrait.webp",
+        "landscape_rects":{"villa-morel":(.11,.23,.13,.56),"villa-plan":(.37,.73,.43,.18),
+            "villa-seating":(.50,.45,.04,.05),"villa-log":(.30,.69,.07,.08),"villa-hall-corridor":(.80,.17,.17,.39)},
+        "portrait_rects":{"villa-morel":(.20,.24,.15,.34),"villa-plan":(.24,.64,.54,.11),
+            "villa-seating":(.74,.62,.09,.07),"villa-log":(.04,.63,.13,.07),"villa-hall-corridor":(.79,.14,.20,.33)}},
+    "villa-corridor": {
+        "portrait":"/game-villa-corridor-portrait.webp",
+        "landscape_rects":{"villa-corridor-hall":(.01,.04,.18,.84),"villa-corridor-gallery":(.70,.25,.14,.35)},
+        "portrait_rects":{"villa-corridor-hall":(.02,.16,.15,.67),"villa-corridor-gallery":(.44,.25,.32,.36)}},
+    "villa-gallery": {
+        "portrait":"/game-villa-gallery-portrait.webp",
+        "landscape_hud":{"villa-gallery-corridor"},"portrait_hud":{"villa-gallery-corridor"},
+        "landscape_rects":{"villa-gallery-fall":(.00,.48,.21,.29),"villa-inspector":(.43,.17,.10,.29),
+            "villa-delorme":(.43,.17,.10,.29),"villa-hand":(.43,.17,.10,.29),
+            "villa-folder":(.48,.61,.24,.14),"villa-note":(.59,.64,.08,.08),
+            "villa-mark":(.81,.06,.17,.27),"villa-gallery-corridor":(.43,.17,.10,.29)},
+        "portrait_rects":{"villa-gallery-fall":(.02,.69,.34,.12),"villa-inspector":(.90,.18,.10,.29),
+            "villa-delorme":(.90,.18,.10,.29),"villa-hand":(.90,.18,.10,.29),
+            "villa-folder":(.41,.51,.34,.08),"villa-note":(.62,.53,.08,.05),
+            "villa-mark":(.48,.31,.23,.10),"villa-gallery-corridor":(.90,.18,.10,.29)}}
+})
+
+from .villa_content import build_villa
+CHAPTERS["villa"] = build_villa()

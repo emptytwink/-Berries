@@ -9,6 +9,7 @@ from .game_engine import (validate_chapter, content, initial, view, act, reconci
                           meets, grant, finish_object, find_scene, find_object, puzzle_for, update_waits)
 from .models import GameProgress, GameContent
 from .services import locked_user, fail, audit
+from .game_content import BELMOR_DRAFT_MAP
 
 class Action(BaseModel):
     model_config=ConfigDict(extra="forbid")
@@ -43,30 +44,53 @@ def install_game(app,current,mutation,admin,admin_write,writing):
         row.state=st;row.version+=1
     def playable(ch,user):
         if not ch.published and not user["admin"]: fail("История пока недоступна",404)
+    def villa_unlocked(db,user,sandbox):
+        first=content(db,"belmor")
+        row=db.scalar(select(GameProgress).where(GameProgress.user_id==user["id"],
+            GameProgress.chapter==first.id,GameProgress.sandbox==sandbox))
+        return bool(row and row.state.get("started_at") is not None
+                    and meets(first.finish,row.state)
+                    and time.time()>=row.state["started_at"]+first.wait_seconds)
+    def check_route(db,slug,user,sandbox):
+        if slug=="villa" and not villa_unlocked(db,user,sandbox):
+            fail("Глава откроется после завершения первой главы и ожидания.",403)
+    def present(db,ch,st,version,sandbox,user):
+        data=view(ch,st,version,sandbox)
+        first=content(db,"belmor");second=content(db,"villa")
+        unlocked=second.published and villa_unlocked(db,user,sandbox)
+        data["chapter_route"]=[
+            {"number":1,"slug":"belmor","title":first.title,"locations":"Купе, вокзал, отель, номер","playable":True}]
+        if unlocked or sandbox:
+            data["chapter_route"].append({"number":2,"slug":"villa","title":second.title,"locations":"Вилла, галерея",
+                                          "playable":unlocked})
+        if sandbox:
+            data["chapter_route"].extend({"number":i+2,"title":title,"locations":locations,"playable":False}
+                for i,(title,locations) in enumerate(BELMOR_DRAFT_MAP) if i>0)
+        return data
 
     @app.get("/api/v1/game/{slug}")
     def get_game(slug:str,sandbox:bool=False,user=Depends(current)):
         access(user,sandbox)
         with writing() as db:
-            ch=content(db,slug);playable(ch,user)
+            ch=content(db,slug);playable(ch,user);check_route(db,slug,user,sandbox)
             row=row_for(db,user,ch,sandbox)
             st=deepcopy(row.state)
             if update_waits(ch,st):
                 reconcile(db,ch,st,user["id"],sandbox);save(row,st)
-            return view(ch,row.state,row.version,sandbox)
+            return present(db,ch,row.state,row.version,sandbox,user)
 
     @app.post("/api/v1/game/{slug}/action")
     def game_action(slug:str,data:Action,sandbox:bool=False,user=Depends(mutation)):
         access(user,sandbox)
         with writing() as db:
-            ch=content(db,slug);playable(ch,user)
+            ch=content(db,slug);playable(ch,user);check_route(db,slug,user,sandbox)
             row=row_for(db,user,ch,sandbox);version_check(row,data.version)
             st=deepcopy(row.state)
             update_waits(ch,st)
             message=act(db,ch,st,user["id"],sandbox,data)
             reconcile(db,ch,st,user["id"],sandbox)
             save(row,st)
-            return {"game":view(ch,st,row.version,sandbox),"message":message}
+            return {"game":present(db,ch,st,row.version,sandbox,user),"message":message}
 
     @app.get("/api/v1/admin/game/{slug}")
     def get_content(slug:str,user=Depends(admin)):

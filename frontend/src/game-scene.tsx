@@ -63,7 +63,10 @@ export function SceneViewer({scene,focus,guideTarget,nextTarget,onObject,busy,on
   // space uses the same scene as a soft background.
   const aspect=(portrait||portraitFocus?2/3:separate?1.5:ratio)*cw/ch
   const stageWidth=Math.max(1,size.w),stageHeight=Math.max(1,size.h)
-  const bounds=visible.map(o=>{
+  const frame=portrait?scene.portrait_frame:scene.frame
+  const bounds=frame&&!focus?[[
+    frame[0],frame[1],frame[0]+frame[2],frame[1]+frame[3]
+  ]]:visible.map(o=>{
     const [x,y,w,h]=rectFor(o)
     return [clamp((x-cx)/cw,0,1),clamp((y-cy)/ch,0,1),
       clamp((x+w-cx)/cw,0,1),clamp((y+h-cy)/ch,0,1)]
@@ -196,6 +199,12 @@ export function SceneViewer({scene,focus,guideTarget,nextTarget,onObject,busy,on
         <img key={image} src={image} alt={'Иллюстрация сцены «'+(focused?.label||scene.title)+'»'} draggable={false}
           onLoad={e=>{const i=e.currentTarget;if(i.naturalHeight)setRatio(i.naturalWidth/i.naturalHeight)}}
           style={{width:100/cw+'%',height:100/ch+'%',left:-100*cx/cw+'%',top:-100*cy/ch+'%'}}/>
+        {frame&&!focus&&scene.objects.filter(o=>o.done&&['inspect','pick','puzzle'].includes(o.kind)
+          &&!(o.id==='villa-folder'&&scene.objects.some(n=>n.id==='villa-note'&&n.done))).map(o=>{
+          const [x,y,w,h]=rectFor(o)
+          return <span key={o.id} className="scene-found-mark" aria-hidden="true"
+            style={{left:(x+w)*100+'%',top:(y+h*.2)*100+'%'}}>✓</span>
+        })}
         {visible.map(o=>{
           const [x,y,w,h]=rectFor(o)
           return <button key={o.id} className="scene-hit" data-scene-object={o.id} disabled={busy} aria-label={'Осмотреть: '+o.label}
