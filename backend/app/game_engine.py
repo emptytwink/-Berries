@@ -35,6 +35,12 @@ def validate_chapter(ch, spec=None):
         if spec and spec.number>2 and not path.startswith(f"/chapters/ch{spec.number:02d}/"):
             raise ValueError("Изображение должно находиться в папке главы")
     if spec:
+        for sid, states in spec.visual_states.items():
+            if sid not in scenes: raise ValueError("Неизвестная сцена состояния")
+            for req, image, portrait in states:
+                check(req, known)
+                check_asset(image)
+                if portrait: check_asset(portrait)
         for scene_id, visual in spec.visuals.items():
             if scene_id not in scenes: raise ValueError("Неизвестная сцена оформления")
             for key in ("image","portrait","source_image"):
@@ -432,6 +438,21 @@ def act(db,ch,st,uid,sandbox,action):
     if kind=="solve":
         if st["active"]!=o.id or o.kind!="puzzle": fail("Головоломка закрыта")
         p=puzzle_for(ch,o.puzzle)
+        handler=(by_id(ch.id).puzzle_handlers.get(p.kind) if by_id(ch.id) else None)
+        if handler and handler.verified:
+            drafts=st.setdefault("puzzle_drafts",{})
+            accepted=drafts.setdefault(p.id,{})
+            expected=handler.verified(p,p.answer)
+            for key in list(accepted):
+                if expected.get(key)!=accepted[key]: accepted.pop(key)
+            accepted.update(handler.verified(p,action.answer))
+            if accepted!=expected:
+                return "Верные связи сохранены. Проверь оставшиеся записи."
+            drafts.pop(p.id,None)
+            finish_object(st,o)
+            release_focus(ch,st,previous,o.id)
+            if any(t.startswith("n:") for t in o.grants): offer_tip(st,"notes")
+            return "Головоломка решена"
         if not correct(p,action.answer,by_id(ch.id)): fail(p.error_message,400)
         finish_object(st,o)
         release_focus(ch,st,previous,o.id)
@@ -445,6 +466,12 @@ def view(ch,st,version,sandbox,now=None):
     spec=by_id(ch.id)
     visuals=spec.visuals.get(current.id,{}) if spec else {}
     if visuals.get("source_image",current.image)!=current.image: visuals={}
+    state_image=state_portrait=None
+    states=(spec.visual_states.get(current.id,[]) if spec and
+            spec.visuals.get(current.id,{}).get("source_image",current.image)==current.image else [])
+    for req, image, portrait in states:
+        if set(req)<=tokens(st):
+            state_image,state_portrait=image,portrait
     def frame(rects):
         boxes=[rects.get(o.id,o.rect) for o in current.objects
                if o.id not in visuals.get("landscape_hud",set())]
@@ -502,6 +529,8 @@ def view(ch,st,version,sandbox,now=None):
                 if not isinstance(projected,handler.public_model):
                     raise ValueError("Неверная публичная модель головоломки")
                 public["data"]=projected.model_dump(mode="json")
+                if handler.verified:
+                    public["data"]["verified"]=st.get("puzzle_drafts",{}).get(p.id,{})
             active={"id":o.id,"type":"puzzle","puzzle":public}
         elif o and o.kind=="talk":
             active={"id":o.id,"type":"talk","title":o.label,
@@ -516,7 +545,7 @@ def view(ch,st,version,sandbox,now=None):
         "learned":st.get("learned",[]),
         "waits":[{"id":w.id,"title":w.title,"ends_at":st.get("waits",{}).get(w.id,0)+w.seconds}
                  for w in ch.waits if w.id in st.get("waits",{}) and "w:"+w.id not in ts],
-        "scene":{"id":current.id,"title":current.title,"image":visuals.get("image",current.image),"portrait_image":visuals.get("portrait"),"objects":objects,
+        "scene":{"id":current.id,"title":current.title,"image":state_image or visuals.get("image",current.image),"portrait_image":state_portrait or visuals.get("portrait"),"objects":objects,
             "frame":frame(visuals.get("landscape_rects",{})) if spec and spec.framed else None,
             "portrait_frame":frame(visuals.get("portrait_rects",{})) if spec and spec.framed else None,
             "search":[{"id":i,"text":label,"found":"f:"+i in ts} for i,label in current.search.items()]},

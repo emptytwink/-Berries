@@ -182,6 +182,7 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
     if(active?.type!=='puzzle')return
     const r=await action({kind:'solve',target:active.id,answer})
     if(r){setHint('');setSelected('')
+      if(r.game.active)return
       sessionStorage.removeItem('game-puzzle:'+game!.chapter.id+':'+active.id)
       if(active.puzzle.id===ui?.finalPuzzle?.id)setFinalNote(r.game.notes.find(n=>n.id===ui.finalPuzzle?.note)?.text||'')
       else setNotice(r.message)}
@@ -277,6 +278,9 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
             {idle&&!guideHint&&<small>Нужна подсказка? Нажми знак вопроса.</small>}
           </div>
           {game.guide&&!game.guide.waiting&&<button className="hud-icon" aria-label="Подсказка к цели" disabled={busy} onClick={getGuideHint}><CircleHelp size={20}/></button>}
+            {ui?.sceneLists?.includes(game.scene.id)&&<button className="game-plain" disabled={busy}
+              onClick={()=>setPanel('objects')}>Материалы сцены</button>}
+            {ui?.results&&game.finished&&<button className="game-plain" onClick={()=>setChapterComplete(true)}>Результаты</button>}
           {!game.focus&&shortcut&&game.guide?.id===shortcut.guide&&chronology&&<button className="chronology-action"
             disabled={busy} onClick={()=>interact(chronology)}>{shortcut.label}</button>}
           {ready&&next?.slug&&<button className="villa-depart" disabled={busy} onClick={async()=>{
@@ -347,10 +351,17 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
     </Modal>}
     {chapterComplete&&<Modal title={ui?.completion?.title||'Глава завершена'} onClose={()=>setChapterComplete(false)}>
       <div className="villa-completion"><span>{ui?.completion?.heading||game.chapter.title}</span>
+          {ui?.results&&<img className="chapter-result-art" src={ui.results.image} alt={ui.results.alt}/>}
         <p>{ui?.completion?.text}</p>
+          {ui?.results&&<div className="chapter-stars" aria-label={'Звёзд '+game.stars.length+' из 3'}>
+            {[0,1,2].map(i=><Star key={i} size={22} fill={game.stars.includes(i)?'currentColor':'none'} aria-hidden="true"/>)}
+          </div>}
         <p>Получено звёзд · {game.stars.length} из 3</p>
+          {ui?.results&&<><p>Начислено ЛавКоинов · {game.earned} ЛК</p>
+            <p>Собрано улик · {game.notes.length}</p></>}
       </div>
-      <button className="game-action" onClick={()=>setChapterComplete(false)}>Продолжить осмотр</button>
+        {ui?.results&&<button className="game-action" onClick={onExit}>Вернуться в маркетплейс</button>}
+        <button className="game-action" onClick={()=>setChapterComplete(false)}>Продолжить осмотр</button>
     </Modal>}
     {panel==='inventory'&&<Modal title="Инвентарь" onClose={()=>setPanel(null)}>
       {game.items.length?game.items.map(i=>{const Icon=itemIcons[i.id as keyof typeof itemIcons]||Backpack
