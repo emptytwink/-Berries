@@ -1,0 +1,95 @@
+.chapter-ch07 .ch07-puzzle {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: #39291e;
+  font: 15px/1.45 system-ui, sans-serif;
+}
+.chapter-ch07 .ch07-puzzle p, .chapter-ch07 .ch07-puzzle h3 { margin: 0; }
+.chapter-ch07 .ch07-puzzle h3, .chapter-ch07 .ch07-puzzle legend { font: 600 17px Georgia, serif; }
+.chapter-ch07 .ch07-puzzle fieldset {
+  min-width: 0;
+  border: 1px solid #b69a70;
+  border-radius: 5px;
+  padding: 10px;
+  margin: 0;
+}
+.chapter-ch07 .ch07-records, .chapter-ch07 .ch07-sequence { display: grid; gap: 7px; }
+.chapter-ch07 .ch07-record, .chapter-ch07 .ch07-event {
+  border: 1px solid #bfa47b;
+  background: #f5e8d0;
+  border-radius: 5px;
+  padding: 9px;
+  overflow-wrap: anywhere;
+}
+.chapter-ch07 .ch07-record { display: flex; align-items: flex-start; gap: 9px; min-height: 44px; cursor: pointer; }
+.chapter-ch07 .ch07-record input { flex: 0 0 auto; width: 20px; height: 20px; accent-color: #78552e; margin: 2px 0 0; }
+.chapter-ch07 div.ch07-record { flex-direction: column; align-items: stretch; }
+.chapter-ch07 .ch07-record small { color: #654b34; }
+.chapter-ch07 .ch07-sequence { list-style: none; padding: 0; margin: 0; }
+.chapter-ch07 .ch07-sequence [data-over=true] .ch07-event { border-color: #78552e; background: #e6d0a6; }
+.chapter-ch07 .ch07-event { display: grid; gap: 6px; height: 100%; }
+.chapter-ch07 .ch07-timeline { grid-template-columns: minmax(0,1fr); }
+.chapter-ch07 .ch07-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chapter-ch07 .ch07-puzzle button:not(.game-action) {
+  min-height: 44px;
+  min-width: 44px;
+  border: 1px solid #a68a62;
+  border-radius: 4px;
+  padding: 7px 10px;
+  background: #f7ecd7;
+  color: #39291e;
+  font: 600 14px/1.3 system-ui, sans-serif;
+  cursor: pointer;
+}
+.chapter-ch07 .ch07-puzzle button:disabled { opacity: .55; cursor: default; }
+.chapter-ch07 .ch07-puzzle button[aria-pressed=true] { background: #dfc79e; border-color: #78552e; }
+.chapter-ch07 .ch07-puzzle .ch07-drag, .chapter-ch07 .ch07-tray button { touch-action: none; cursor: grab; }
+.chapter-ch07 .ch07-select { display: grid; gap: 4px; min-width: 0; font-weight: 600; width: 100%; }
+.chapter-ch07 .ch07-selected { font-weight: 400; color: #654b34; overflow-wrap: anywhere; }
+.chapter-ch07 .ch07-select select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px;
+  font: 400 15px/1.3 system-ui, sans-serif;
+  color: #39291e;
+  background: #fff6e3;
+  border: 1px solid #a68a62;
+  border-radius: 4px;
+}
+.chapter-ch07 .ch07-interval { position: relative; display: flex; justify-content: space-between; padding-top: 40px; }
+.chapter-ch07 .ch07-bar { position: absolute; top: 12px; left: 0; right: 0; height: 14px; border-radius: 8px; background: #9c7445; }
+.chapter-ch07 .ch07-tick { position: absolute; top: 0; transform: translateX(-50%); color: #40233a; font-size: 24px; }
+.chapter-ch07 .ch07-plan-window { overflow: auto; max-width: 100%; max-height: min(45dvh, 360px); border: 2px solid #88633b; }
+.chapter-ch07 .ch07-plan { position: relative; min-width: 260px; }
+.chapter-ch07 .ch07-plan svg { display: block; width: 100%; height: auto; }
+.chapter-ch07 .ch07-puzzle .ch07-plan .ch07-point {
+  position: absolute; transform: translate(-50%,-50%); padding: 0;
+  width: 44px; height: 44px; border-radius: 50%; background: #f5e8d0e8;
+}
+.chapter-ch07 .ch07-note-board {
+  position: relative; display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+  grid-template-rows: repeat(3,minmax(0,1fr)); aspect-ratio: 300 / 270;
+  background: #b79b70; border: 1px solid #88633b; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.chapter-ch07 .ch07-note-board button {
+  position: relative; min-height: 44px; background: transparent !important; border: 1px dashed #88633b !important;
+  padding: 0 !important; border-radius: 0 !important;
+}
+.chapter-ch07 .ch07-note-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.chapter-ch07 .ch07-tray { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+.chapter-ch07 .ch07-tray button { padding: 3px; }
+.chapter-ch07 .ch07-tray .ch07-piece { display: block; width: 100%; height: auto; pointer-events: none; }
+.chapter-ch07 .ch07-ghost { position: fixed; z-index: 20; width: 120px; transform: translate(-50%,-50%); pointer-events: none; }
+.chapter-ch07 .ch07-ghost svg { width: 100%; }
+.chapter-ch07 .ch07-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.chapter-ch07 .ch07-puzzle :focus-visible { outline: 2px solid #70481e; outline-offset: 2px; }
+@media (min-width: 900px) {
+  .chapter-ch07 .modal:has(.ch07-timeline) { width: min(1000px, calc(100vw - 32px)); max-width: none; }
+  .chapter-ch07 .ch07-timeline { grid-template-columns: repeat(5,minmax(0,1fr)); align-items: stretch; }
+  .chapter-ch07 .ch07-tray { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chapter-ch07 .ch07-puzzle * { animation: none; transition: none; }
+}
