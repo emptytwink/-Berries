@@ -64,3 +64,13 @@
 @media (prefers-reduced-motion:reduce) {
   .chapter-ch05 .port-crate { transition:none; }
 }
+
+.chapter-ch05 .port-ink svg { display:block; width:100%; max-width:180px; }
+.chapter-ch05 .port-ink summary { cursor:pointer; min-height:44px; display:flex; align-items:center; font:500 12px system-ui; }
+.chapter-ch05 .port-pair-switch { display:none; }
+.chapter-ch05 .port-pair-switch button { min-height:44px; padding:8px; border:1px solid #a68a61; background:#fff3dd; color:#39291d; }
+@media(max-width:600px) {
+  .chapter-ch05 .port-pair { display:block; }
+  .chapter-ch05 .port-pair:has(> .port-pair-current) > :not(.port-pair-current) { display:none; }
+  .chapter-ch05 .port-pair-switch { display:flex; gap:6px; flex-wrap:wrap; }
+}

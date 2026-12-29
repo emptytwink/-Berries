@@ -53,33 +53,34 @@ async function shot(page: Page, name: string, width: number) {
   await page.screenshot({path:join(dir,width+'-'+name+'.png'),animations:'disabled'})
 }
 async function solveCargo(page: Page, width: number) {
-  const dialog=page.getByRole('dialog')
-  await shot(page,'cargo',width)
-  // Make a move, undo it, then reset. The hint supplies a legal move.
-  await dialog.getByRole('button',{name:'Подсказка',exact:true}).click()
-  const status=dialog.getByRole('status').last()
-  await expect(status).toContainText('Попробуй переместить ящик')
-  const initialHint=(await status.textContent())!.match(/ящик (\d+) в позицию (\d+)/)!
-  await dialog.getByRole('button',{name:new RegExp('Позиция '+initialHint[2]+'$')}).click()
-  await shot(page,'move',width)
-  await dialog.getByRole('button',{name:'Отмена',exact:true}).click()
-  await dialog.getByRole('button',{name:'Подсказка',exact:true}).click()
-  await dialog.getByRole('button',{name:new RegExp('Позиция '+initialHint[2]+'$')}).click()
-  await dialog.getByRole('button',{name:'Сброс',exact:true}).click()
-  for(let level=0;level<2;level++){
-    const finish=dialog.getByRole('button',{name:level?'Завершить схему':'Следующий участок'})
-    for(let i=0;i<80&&await finish.isDisabled();i++){
-      await dialog.getByRole('button',{name:'Подсказка',exact:true}).click()
-      const text=await dialog.getByRole('status').last().textContent()
-      const match=text?.match(/ящик (\d+) в позицию (\d+)/)
-      expect(match).toBeTruthy()
-      await dialog.getByRole('button',{name:new RegExp('Позиция '+match![2]+'$')}).click()
+  const d=page.getByRole('dialog'), hint=d.getByRole('button',{name:'Подсказка',exact:true})
+  for(let level=0;level<3;level++){
+    await shot(page,'cargo-'+level,width)
+    await hint.click()
+    await expect(d.getByRole('status').last()).toContainText('препятствия')
+    await hint.click()
+    await expect(d.getByRole('status').last()).toContainText('Начни с ящика')
+    await hint.click()
+    const text=await d.getByRole('status').last().textContent()
+    const moves=[...(text||'').matchAll(/(\d+) → (\d+)/g)]
+    expect(moves.length).toBeGreaterThanOrEqual(6)
+    for(let i=0;i<moves.length;i++){
+      const [,id,pos]=moves[i]
+      await d.getByRole('button',{name:new RegExp('Ящик '+id+',')}).click()
+      await d.getByRole('button',{name:new RegExp('Позиция '+pos+'$')}).click()
+      if(level===0&&i===0){
+        await d.getByRole('button',{name:'Отмена',exact:true}).click()
+        await d.getByRole('button',{name:'Сброс',exact:true}).click()
+        await d.getByRole('button',{name:new RegExp('Ящик '+id+',')}).click()
+        await d.getByRole('button',{name:new RegExp('Позиция '+pos+'$')}).click()
+      }
     }
+    const finish=d.getByRole('button',{name:level===2?'Завершить схему':'Следующий участок'})
     await expect(finish).toBeEnabled()
     await shot(page,'cargo-solved-'+level,width)
     await finish.click()
   }
-  await expect(dialog).toBeHidden()
+  await expect(d).toBeHidden()
 }
 
 test('сюжет, документы, склад и награды на телефоне и планшете',async({browser,request})=>{
@@ -131,6 +132,8 @@ test('сюжет, документы, склад и награды на теле
       await object(page,'signature')
       await dialog.getByRole('button',{name:/№ 47 · Вечерняя бухта/}).click()
       await dialog.getByRole('button',{name:/Квитанция К-47/}).click()
+      for(const name of ['Наклон подписей','Петля подписей','Подчёркивание подписей'])
+        await dialog.getByRole('group',{name}).getByLabel('Совпадает',{exact:true}).check()
       await dialog.getByLabel(/Делорм связан с оформлением/).check()
       await shot(page,'signature',width)
       await dialog.getByRole('button',{name:'Проверить документы'}).click()
@@ -143,7 +146,7 @@ test('сюжет, документы, склад и награды на теле
       await object(page,'back-warehouse')
       await object(page,'similar')
       await dialog.getByRole('button',{name:/№ 74 · Утро в порту/}).click()
-      for(const field of ['Номер','Название','Художник','Секция'])await dialog.getByLabel(field,{exact:true}).check()
+      for(const field of ['Номер','Название','Художник','Секция','Квитанция'])await dialog.getByLabel(field,{exact:true}).check()
       await dialog.getByRole('button',{name:'Проверить документы'}).click()
       await expect.poll(async()=> (await (await page.request.get('/api/v1/game/ch05')).json()).stars).toEqual([0,1,2])
     } finally {await context.close()}
@@ -152,7 +155,7 @@ test('сюжет, документы, склад и награды на теле
 
 test('размеры, поворот и сенсорное управление',async({browser,request})=>{
   test.setTimeout(240000)
-  for(const [width,height] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194]]){
+  for(const [width,height] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194],[820,1180],[1024,1366]]){
     const context=await browser.newContext({...devices[width<700?'iPhone 13':'iPad Pro 11'],
       viewport:{width,height},baseURL:process.env.E2E_URL,reducedMotion:'reduce'})
     try{
@@ -174,7 +177,7 @@ test('размеры, поворот и сенсорное управление'
       const dialog=page.getByRole('dialog')
       await expect(dialog.locator('.port-grid')).toBeVisible()
       expect(await dialog.locator('.port-grid').evaluate(el=>el.getBoundingClientRect().width)).toBeGreaterThan(200)
-      await dialog.getByRole('button',{name:'Подсказка',exact:true}).tap()
+      for(let i=0;i<3;i++)await dialog.getByRole('button',{name:'Подсказка',exact:true}).tap()
       await expect(dialog.getByLabel('Допустимые позиции')).toBeVisible()
       await closeDialog(page)
     }finally{await context.close()}
@@ -195,8 +198,8 @@ test('перетаскивание и отмена указателя',async({br
     await object(page,'into')
     await object(page,'cargo')
     const dialog=page.getByRole('dialog')
-    await dialog.getByRole('button',{name:'Подсказка',exact:true}).click()
-    const hint=(await dialog.getByRole('status').last().textContent())!.match(/ящик (\d+) в позицию (\d+)/)!
+    for(let i=0;i<3;i++)await dialog.getByRole('button',{name:'Подсказка',exact:true}).click()
+    const hint=(await dialog.getByRole('status').last().textContent())!.match(/Решение: (\d+) → (\d+)/)!
     const crate=dialog.getByRole('button',{name:new RegExp('Ящик '+hint[1]+',')})
     await crate.scrollIntoViewIfNeeded()
     const grid=await dialog.locator('.port-grid').boundingBox(),box=await crate.boundingBox()

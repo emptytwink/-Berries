@@ -6,25 +6,14 @@ import pytest
 from app.chapters.ch05.module import CHAPTER
 from app.chapters.ch05.puzzles import (
     CargoData, initial, valid_state, move, goal, has_solution, replay,
-    check_cargo, check_documents, project_documents,
+    check_cargo, check_documents, project_documents, shortest_solution,
 )
 from app.game_engine import validate_chapter
 from conftest import client_for
 
 
 def paths(board):
-    start = initial(board)
-    queue, seen = deque([(start, [])]), {start}
-    while queue:
-        state, path = queue.popleft()
-        if goal(board, state): return path
-        for i, piece in enumerate(board.pieces):
-            for pos in range(board.size):
-                nxt = move(board, state, i, pos)
-                if nxt is not None and nxt not in seen:
-                    seen.add(nxt)
-                    queue.append((nxt, path + [piece.id + ":" + str(pos)]))
-    return None
+    return shortest_solution(board)
 
 
 def test_content_and_documents():
@@ -40,9 +29,27 @@ def test_content_and_documents():
     assert check_documents(issue, issue.answer)
     assert not check_documents(signature, ["r47", "k74", "0"])
     assert not check_documents(signature, ["r47", "k47", "1"])
-    assert check_documents(signature, ["r47", "k47", "0"])
+    assert not check_documents(signature, ["r47", "k47", "same", "different", "same", "0"])
+    assert check_documents(signature, ["r47", "k47", "same", "same", "same", "0"])
     assert check_documents(similar, similar.answer)
     assert all(not d.signature and not d.recipient for d in project_documents(ledger).records)
+
+
+def test_signature_requires_matching_document_and_strokes():
+    from copy import deepcopy
+    signature = CHAPTER.chapter.puzzles[2]
+    answer = ["r47", "k47", "same", "same", "same", "0"]
+    assert check_documents(signature, answer)
+    for index in range(len(answer)):
+        wrong = answer.copy()
+        wrong[index] = "wrong"
+        assert not check_documents(signature, wrong)
+    changed = deepcopy(signature)
+    changed.config["public"]["receipts"][1]["signature"] = "L. Vallier"
+    assert not check_documents(changed, answer)
+    changed = deepcopy(signature)
+    changed.config["public"]["receipts"][1]["receipt"] = "К-74"
+    assert not check_documents(changed, answer)
 
 
 def test_cargo_paths_and_collisions():
@@ -60,7 +67,8 @@ def test_cargo_paths_and_collisions():
         assert not replay(board, ["47:5"] + path)
         assert not replay(board, ["missing:1"])
         answers.append(path)
-    combined = answers[0] + ["|"] + answers[1]
+    assert [len(path) for path in answers] == [6, 8, 10]
+    combined = [entry for i, path in enumerate(answers) for entry in ((["|"] if i else []) + path)]
     assert check_cargo(puzzle, combined)
     assert not check_cargo(puzzle, ["completed"])
     # A reversible detour is accepted, so the shortest path is not required.
@@ -126,7 +134,7 @@ def test_full_route_timer_persistence_and_rewards(seed, monkeypatch):
     action("solve", "issue", answer=["r47", "number", "date", "receipt", "Анри Делорм"])
     action("interact", "signature")
     action("solve", "signature", answer=["r47", "k47", "1"], status=400)
-    action("solve", "signature", answer=["r47", "k47", "0"])
+    action("solve", "signature", answer=["r47", "k47", "same", "same", "same", "0"])
     action("interact", "summary")
     assert game["finished"] and game["ready"] and game["stars"] == [0] and not game["waits"]
     old_version = game["version"]
@@ -139,14 +147,14 @@ def test_full_route_timer_persistence_and_rewards(seed, monkeypatch):
     action("interact", "back-desk")
     action("interact", "back-warehouse")
     action("interact", "similar")
-    action("solve", "similar", answer=["r74", "number", "title", "author", "section"])
+    action("solve", "similar", answer=["r74", "number", "title", "author", "section", "receipt"])
     assert game["stars"] == [0, 2]
     assert client.get("/api/v1/me").json()["balance"] == 130
     action("interact", "similar")
     assert client.get("/api/v1/me").json()["balance"] == 130
     action("interact", "cargo")
     boards = CargoData.model_validate(CHAPTER.chapter.puzzles[-1].config["public"]).levels
-    cargo_answer = paths(boards[0]) + ["|"] + paths(boards[1])
+    cargo_answer = [entry for i, b in enumerate(boards) for entry in ((["|"] if i else []) + paths(b))]
     action("solve", "cargo", status=400, answer=["completed"])
     action("solve", "cargo", answer=cargo_answer)
     assert game["stars"] == [0, 1, 2]

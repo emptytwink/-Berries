@@ -82,20 +82,43 @@ def goal(board, state):
     return i >= 0 and state[i] + board.pieces[i].length == board.size
 
 
-def has_solution(board):
+def shortest_solution(board):
     start = initial(board)
-    if not valid_state(board, start): return False
-    queue, seen = deque([start]), {start}
+    if not valid_state(board, start): return None
+    masks = []
+    for piece in board.pieces:
+        masks.append([sum(1 << (y * board.size + x) for x, y in cells(piece, pos))
+                      if all(0 <= x < board.size and 0 <= y < board.size for x, y in cells(piece, pos))
+                      else 0 for pos in range(board.size)])
+    target = next((i for i, p in enumerate(board.pieces) if p.id == board.target), -1)
+    if target < 0: return None
+    queue, parent = deque([start]), {start: None}
     while queue:
         state = queue.popleft()
-        if goal(board, state): return True
-        for i in range(len(state)):
-            for pos in range(board.size):
-                nxt = move(board, state, i, pos)
-                if nxt is not None and nxt not in seen:
-                    seen.add(nxt)
-                    queue.append(nxt)
-    return False
+        if goal(board, state):
+            path = []
+            while parent[state] is not None:
+                previous, index, pos = parent[state]
+                path.append(board.pieces[index].id + ":" + str(pos))
+                state = previous
+            return list(reversed(path))
+        occupied = 0
+        for i, pos in enumerate(state): occupied |= masks[i][pos]
+        for i, pos in enumerate(state):
+            other = occupied ^ masks[i][pos]
+            for step in (-1, 1):
+                nxt = pos + step
+                while 0 <= nxt < board.size and masks[i][nxt] and not masks[i][nxt] & other:
+                    candidate = state[:i] + (nxt,) + state[i+1:]
+                    if candidate not in parent:
+                        parent[candidate] = (state, i, nxt)
+                        queue.append(candidate)
+                    nxt += step
+    return None
+
+
+def has_solution(board):
+    return shortest_solution(board) is not None
 
 
 def replay(board, moves):
@@ -134,12 +157,45 @@ def validate_documents(p):
         raise ValueError("Нет записи для ответа")
 
 
+SIGNATURE_TRAITS = {
+    "Henri Delorme": ("right", "wide", "long"),
+    "J. Moreau": ("left", "narrow", "none"),
+    "L. Vallier": ("right", "narrow", "short"),
+    "P. Morin": ("upright", "wide", "none"),
+    "L. Renaud": ("left", "wide", "short"),
+    "M. Vallier": ("upright", "narrow", "long"),
+    "J. Faure": ("left", "narrow", "short"),
+    "P. Moreau": ("right", "wide", "none"),
+}
+SIGNATURE_FEATURES = ("slant", "loop", "underline")
+SIGNATURE_VALUES = ("right", "wide", "long")
+
+def signature_traits(doc):
+    return SIGNATURE_TRAITS.get(doc.signature, ())
+
 def check_documents(p, answer):
     if not isinstance(answer, list) or not all(isinstance(a, str) for a in answer): return False
     if not isinstance(p.answer, list) or not answer: return False
     mode = p.config["public"]["mode"]
+    data = Documents.model_validate(p.config["public"])
+    if mode == "signature":
+        if len(answer) != 6: return False
+        record = next((r for r in data.records if r.id == answer[0]), None)
+        receipt = next((r for r in data.receipts if r.id == answer[1]), None)
+        if not record or not receipt: return False
+        keys = ("number", "date", "recipient", "receipt", "title", "author", "section")
+        if any(getattr(record, k) != getattr(data.reference, k) for k in ("number", "date", "title", "author", "section", "receipt")):
+            return False
+        if any(getattr(record, k) != getattr(receipt, k) for k in keys): return False
+        a, b = signature_traits(record), signature_traits(receipt)
+        if not a or not b or record.signature != receipt.signature: return False
+        observed = ["same" if x == y else "different" for x, y in zip(a, b)]
+        return answer[2:5] == observed and answer[5] == "0" and record.id == p.answer[0]
     if mode in ("ledger", "similar"):
         return answer[0] == p.answer[0] and len(answer) == len(set(answer)) and set(answer[1:]) == set(p.answer[1:])
+    if mode == "issue":
+        return (len(answer) == 5 and answer[0] == p.answer[0] and answer[-1] == p.answer[-1]
+                and len(set(answer[1:4])) == 3 and set(answer[1:4]) == set(p.answer[1:4]))
     return answer == p.answer
 
 
