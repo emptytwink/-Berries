@@ -15,6 +15,9 @@ function Draggable({ id, children, onPick, onDrop, disabled = false, className =
   const [pos, setPos] = useState<{x:number;y:number} | null>(null)
   function down(e: PointerEvent<HTMLButtonElement>) {
     if (disabled || e.button !== 0) return
+    dragged.current = false; start.current = null
+    // The card scrolls normally. Only the handle starts a touch drag.
+    if (e.pointerType !== 'mouse' && !(e.target as HTMLElement).closest('.ch03-grip')) return
     start.current = {x:e.clientX,y:e.clientY}; dragged.current = false
     e.currentTarget.setPointerCapture(e.pointerId)
   }
@@ -30,11 +33,12 @@ function Draggable({ id, children, onPick, onDrop, disabled = false, className =
     }
     start.current=null; setPos(null)
   }
-  return <button type="button" className={'ch03-drag '+className} data-drop={id} disabled={disabled}
+  return <button type="button" className={'ch03-drag '+className} data-drop={id} aria-pressed={className.includes('is-selected')} disabled={disabled}
     onPointerDown={down} onPointerMove={move} onPointerUp={up}
     onPointerCancel={()=>{start.current=null; dragged.current=false; setPos(null)}}
     onClick={()=>{if(dragged.current){dragged.current=false;return} onPick()}}>
-    {children}
+    <span className="ch03-drag-label">{children}</span>
+    <span className="ch03-grip" aria-hidden="true" title="Перетащить">⠿</span>
     {pos && <span className="ch03-ghost" aria-hidden="true" style={{left:pos.x+12,top:pos.y-64}}>{children}</span>}
   </button>
 }
@@ -115,14 +119,14 @@ export function Proof({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
           {selected.includes(d.id)?'Убрать из связи':'Добавить в связь'}</button>
       </div>)}
     </div>
-    <p className="ch03-link" aria-live="polite">Выбрано источников · {selected.length} из 3</p>
+    <p className="ch03-link" aria-live="polite">Выбрано источников · {selected.length} из 4</p>
     <h3>Как связаны имена?</h3>
     <div className="ch03-conclusions">
       {conclusions.map(c=><button key={c.id} aria-pressed={conclusion===c.id}
         className={conclusion===c.id?'is-selected':''}
         onClick={()=>{setConclusion(c.id);onEdit()}}>{c.label}</button>)}
     </div>
-    <button className="ch03-action" disabled={busy||selected.length!==3||!conclusion}
+    <button className="ch03-action" disabled={busy||selected.length!==4||!conclusion}
       onClick={()=>onSolve([...selected,conclusion])}>Проверить вывод</button>
   </section>
 }

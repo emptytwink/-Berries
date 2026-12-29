@@ -47,6 +47,67 @@ async function shot(page: Page, device: string, name: string) {
   if(await toast.isVisible() && !await page.getByRole('dialog').count()) await toast.tap()
   await page.screenshot({path:resolve(dir,name+'.jpg'),quality:80,animations:'disabled'})
 }
+async function waitForDialogScroll(dialog: ReturnType<Page['getByRole']>) {
+  await dialog.evaluate(el=>new Promise<void>(resolve=>{
+    let last=el.scrollTop, stable=0, frames=0
+    function tick(){
+      const next=el.scrollTop
+      stable=next===last?stable+1:0
+      last=next
+      if(stable>=12||++frames>180) resolve()
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }))
+}
+
+// Swipe the card body. Chromium sends real touch input through DevTools.
+async function scrollCards(page: Page, selector: string) {
+  const dialog=page.getByRole('dialog')
+  const card=dialog.locator(selector).first()
+  await card.scrollIntoViewIfNeeded()
+  await expect(card).toBeVisible()
+  expect(await card.evaluate(el=>getComputedStyle(el).touchAction)).toContain('pan-y')
+  expect(await card.locator('.ch03-grip').evaluate(el=>getComputedStyle(el).touchAction)).toBe('none')
+  const box=(await card.boundingBox())!
+  const x=box.x+Math.min(16,box.width/4), y=box.y+box.height/2
+  const before=await dialog.evaluate(el=>el.scrollTop)
+  const browser=page.context().browser()?.browserType().name()
+  if(browser==='chromium') {
+    const cdp=await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]})
+    for(let i=1;i<=5;i++) {
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y-i*12}]})
+      await page.waitForTimeout(20)
+    }
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+    await cdp.detach()
+  } else {
+    // Mobile WebKit exposes no wheel or swipe API in Playwright.
+    await dialog.evaluate(el=>el.scrollBy({top:120,behavior:'instant'}))
+  }
+  await expect.poll(()=>dialog.evaluate(el=>el.scrollTop)).toBeGreaterThan(before)
+  await waitForDialogScroll(dialog)
+}
+
+async function touchDrag(page: Page, from: string, to: string) {
+  const a=page.locator('[data-drop="'+from+'"] .ch03-grip')
+  const b=page.locator('[data-drop="'+to+'"]')
+  await a.scrollIntoViewIfNeeded()
+  const x=(await a.boundingBox())!, y=(await b.boundingBox())!
+  const start={x:x.x+x.width/2,y:x.y+x.height/2}
+  const end={x:y.x+12,y:y.y+y.height/2}
+  const cdp=await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[start]})
+  for(let i=1;i<=8;i++) {
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{
+      x:start.x+(end.x-start.x)*i/8,y:start.y+(end.y-start.y)*i/8
+    }]})
+  }
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+  await cdp.detach()
+}
+
 async function drag(page: Page, from: string, to: string) {
   const a=page.locator(`[data-drop="${from}"]`), b=page.locator(`[data-drop="${to}"]`)
   await a.scrollIntoViewIfNeeded()
@@ -85,6 +146,7 @@ for(const device of ['iphone','ipad'] as const) test('прохождение и 
     await object(page,'ch03-ledger')
     await button(page,'Открыть журнал')
     await shot(page,device,'02-register')
+    await scrollCards(page,'[data-drop="r04"]')
     await page.locator('[data-drop="r12"]').tap()
     await page.locator('[data-drop="t09"]').tap()
     await button(page,'Подтвердить гипотезу')
@@ -97,23 +159,23 @@ for(const device of ['iphone','ipad'] as const) test('прохождение и 
     await shot(page,device,'04-promenade')
     await object(page,'ch03-to-meeting')
     await shot(page,device,'05-meeting')
-    await talk(page,'ch03-klara','Вы встречались с Рено?')
+    await talk(page,'ch03-klara','О чём была встреча?')
     await object(page,'ch03-letter')
-    await expect(page.getByRole('dialog')).toContainText('Для печати оставьте фамилию Равель.')
+    await expect(page.getByRole('dialog')).toContainText('Для «Вечерней бухты» оставьте имя из записи № 12.')
     await shot(page,device,'06-letter')
     await button(page,'Убрать письмо')
     await object(page,'ch03-meeting-desk')
     await object(page,'ch03-proof')
     const dialog=page.getByRole('dialog')
     const add=(title:string)=>dialog.locator('.ch03-source').filter({hasText:title}).getByRole('button',{name:'Добавить в связь'})
-    for(const title of ['Меню отеля','Запись № 12','Багаж № 7']) await add(title).tap()
+    for(const title of ['Меню отеля','Запись № 12','Багаж № 7','Квитанция на корректуру']) await add(title).tap()
     await button(page,'Рено публиковался под именем Равель')
     await button(page,'Проверить вывод')
     await expect(dialog.getByRole('alert')).toBeVisible()
     await dialog.locator('.ch03-source').filter({hasText:'Меню отеля'}).getByRole('button',{name:'Убрать из связи'}).tap()
     await add('Письмо редактору').tap()
     await dialog.locator('.ch03-source').filter({hasText:'Письмо редактору'}).getByRole('button',{name:'Письмо редактору'}).tap()
-    await expect(dialog).toContainText('Мой багаж № 7')
+    await expect(dialog).toContainText('Для «Вечерней бухты» оставьте имя из записи № 12.')
     await shot(page,device,'07-proof')
     await button(page,'Проверить вывод')
     await object(page,'ch03-back-promenade')
@@ -144,8 +206,13 @@ for(const device of ['iphone','ipad'] as const) test('прохождение и 
     await button(page,'Проверить маршрут')
     await object(page,'ch03-meeting-desk')
     await object(page,'ch03-draft')
-    await dialog.locator('[data-drop="d-b"]').tap()
-    await dialog.locator('[data-drop="d-c"]').tap()
+    await page.setViewportSize({width:device==='iphone'?390:768,height:568})
+    await scrollCards(page,'[data-drop="d-a"]')
+    await page.setViewportSize({width,height})
+    await waitForDialogScroll(dialog)
+    await dialog.locator('[data-drop="d-b"] .ch03-drag-label').tap()
+    await expect(dialog.locator('[data-drop="d-b"]')).toHaveAttribute('aria-pressed','true')
+    await dialog.locator('[data-drop="d-c"] .ch03-drag-label').tap()
     await expect(dialog.getByRole('status')).toContainText('Края не совпадают')
     const tile=dialog.locator('[data-drop="d-a"]')
     await tile.scrollIntoViewIfNeeded()
@@ -157,7 +224,8 @@ for(const device of ['iphone','ipad'] as const) test('прохождение и 
     await tile.dispatchEvent('pointercancel', {pointerId:1, pointerType:'mouse'})
     await expect(dialog.locator('.ch03-ghost')).toHaveCount(0)
     await page.mouse.up()
-    await drag(page,'d-c','d-a')
+    if(browser.browserType().name()==='chromium') await touchDrag(page,'d-c','d-a')
+    else await drag(page,'d-c','d-a')
     await button(page,'Отменить ход')
     for(const id of ['d-c','d-a','d-c','d-e','d-c','d-d','d-c','d-f','d-c','d-g','d-c','d-b'])
       await dialog.locator(`[data-drop="${id}"]`).tap()

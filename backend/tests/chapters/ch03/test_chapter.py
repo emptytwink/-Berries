@@ -91,7 +91,7 @@ def test_full_route_rewards_and_wait(seed, monkeypatch, optional_first):
     if optional_first: solve("ch03-route", ["1","2","0"])
     interact("ch03-meeting-desk")
     if optional_first: solve("ch03-draft", ["d-c","d-a","d-e","d-d","d-f","d-g","d-b"])
-    solve("ch03-proof", ["letter","t07","r12","same"])
+    solve("ch03-proof", ["letter","dispatch","t07","r12","same"])
     interact("ch03-back-promenade")
     talk("ch03-reno")
     action("interact", "ch03-request", status=403)
@@ -135,6 +135,14 @@ def test_content_and_rejected_answers():
     assert not handler.check(archive, ["a-ma", "a-1931", "a-17"])
     proof = puzzles["ch03-proof-p"]
     handler = CHAPTER.puzzle_handlers[proof.kind]
-    assert not handler.check(proof, ["r12","t07","letter","namesake"])
+    assert not handler.check(proof, ["r12","t07","letter","dispatch","namesake"])
     assert not handler.check(proof, [[], {}, "letter", "same"])
-    assert not handler.check(proof, ["r12","r12","letter","same"])
+    assert not handler.check(proof, ["r12","r12","letter","dispatch","same"])
+
+def test_proof_requires_both_links():
+    proof = next(p for p in CHAPTER.chapter.puzzles if p.id == "ch03-proof-p")
+    handler = CHAPTER.puzzle_handlers[proof.kind]
+    assert handler.check(proof, ["dispatch", "letter", "r12", "t07", "same"])
+    assert not handler.check(proof, ["r12", "t07", "letter", "same"])
+    assert not handler.check(proof, ["r12", "t07", "dispatch-other", "letter", "same"])
+    assert not handler.check(proof, ["r12", "t16", "dispatch", "letter", "same"])
