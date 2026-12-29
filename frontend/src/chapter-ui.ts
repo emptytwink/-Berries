@@ -54,7 +54,8 @@ const numbers = new Set<number>()
 for (const [path, file] of Object.entries(files)) {
   const ui = file.default
   if (!ui || !/^[a-z][a-z0-9-]*$/.test(ui.slug) || modules.has(ui.slug) || numbers.has(ui.number) ||
-      !Number.isInteger(ui.number) || !path.includes('/ch'+String(ui.number).padStart(2,'0')+'/')) {
+      !Number.isInteger(ui.number) || !path.includes('/ch'+String(ui.number).padStart(2,'0')+'/') ||
+      (ui.number >= 3 && ui.number <= 9 && ui.slug !== 'ch0'+ui.number)) {
     throw new Error('Неверный или повторяющийся модуль главы: ' + path)
   }
   modules.set(ui.slug, ui)

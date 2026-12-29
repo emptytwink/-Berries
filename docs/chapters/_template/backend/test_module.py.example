@@ -3,7 +3,8 @@ from app.game_engine import validate_chapter
 
 
 def test_chapter_contract():
-    spec = chapters()["chapter-slug"]
+    spec = chapters()["chXX"]
+    assert spec.chapter.id == "chXX"
     assert spec.number == int("XX")
     assert spec.previous == "previous-slug"
     validate_chapter(spec.chapter, spec)

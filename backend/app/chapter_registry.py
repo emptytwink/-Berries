@@ -4,6 +4,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from .chapter_contract import ChapterModule
+from .chapter_identities import PLANNED_CHAPTERS
 
 BUILTIN_PUZZLES = frozenset({
     "order", "code", "choice", "match", "cipher", "photo", "timetable",
@@ -28,6 +29,10 @@ def build_registry(package="app.chapters"):
             raise ValueError(f"{path.name}: неверный контракт главы")
         if not re.fullmatch(r"[a-z][a-z0-9-]*", spec.slug) or not spec.chapter.id:
             raise ValueError(f"{path.name}: неверный slug или ID")
+        if spec.number in PLANNED_CHAPTERS:
+            slug, chapter_id, previous, title = PLANNED_CHAPTERS[spec.number]
+            if (spec.slug, spec.chapter.id, spec.previous, spec.chapter.title) != (slug, chapter_id, previous, title):
+                raise ValueError(f"{path.name}: идентификаторы главы не совпадают с контрактом")
         if spec.slug in modules or spec.chapter.id in ids or spec.number in numbers:
             raise ValueError(f"{path.name}: повтор главы")
         if (spec.number == 1) != (spec.previous is None):

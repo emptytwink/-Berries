@@ -1,5 +1,6 @@
 """Run chapter browser tests against a private database and private ports."""
 import argparse
+import json
 import os
 from pathlib import Path
 import secrets
@@ -33,15 +34,15 @@ def wait_for(url, process):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["game", "villa", "mobile", "chapter", "all"], default="game")
+    parser.add_argument("--suite", choices=["game", "villa", "mobile", "chapter", "integration", "all"], default="game")
     parser.add_argument("--chapter", help="Two-digit chapter number for the chapter suite")
     parser.add_argument("--browser", choices=["chromium", "webkit"], default="chromium")
     parser.add_argument("--backend-port", type=int)
     parser.add_argument("--frontend-port", type=int)
     args = parser.parse_args()
     if args.suite == "chapter":
-        if not args.chapter or len(args.chapter) != 2 or not args.chapter.isdigit() or args.chapter == "00":
-            parser.error("Для chapter укажи --chapter с двузначным номером")
+        if not args.chapter or args.chapter not in [f"{n:02}" for n in range(3,10)]:
+            parser.error("Для chapter укажи --chapter от 03 до 09")
         chapter_tests = ROOT / "frontend" / "tests" / "chapters" / ("ch" + args.chapter)
         if not chapter_tests.is_dir():
             parser.error(f"Каталог тестов не найден: {chapter_tests}")
@@ -58,6 +59,14 @@ def main():
     env = os.environ.copy()
     env.pop("TEST_DATABASE_URL", None)
     env.pop("VILLA_WAIT_SECONDS", None)
+    for key in ("E2E_FIXTURE_CHAPTERS", "E2E_FIXTURE_TARGET", "E2E_FIXTURE_INTEGRATION"):
+        env.pop(key, None)
+    if args.suite == "integration":
+        env.update(E2E_FIXTURE_CHAPTERS="03,04", E2E_FIXTURE_INTEGRATION="1")
+    elif args.suite == "chapter":
+        target = int(args.chapter)
+        env.update(E2E_FIXTURE_CHAPTERS=",".join(f"{n:02}" for n in range(3,target)),
+                   E2E_FIXTURE_TARGET=str(target))
     env.update({
         "DATABASE_URL": "sqlite:///" + (run / "lavberries-e2e-session.db").as_posix(),
         "UPLOAD_DIR": str(run / "uploads"), "E2E_ISOLATED": "1",
@@ -69,6 +78,11 @@ def main():
         "GAME_SCREENSHOT_DIR": str(run / "game-shots"),
         "VILLA_SCREENSHOT_DIR": str(run / "villa-shots"), "VILLA_E2E": "1",
     })
+    (run / "session.json").write_text(json.dumps({
+        "backend_port": backend, "frontend_port": frontend,
+        "database": str(run / "lavberries-e2e-session.db"),
+        "artifacts": str(run / "playwright"),
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
     local_browsers = ROOT / "frontend" / ".playwright-browsers"
     if args.browser == "webkit" and local_browsers.is_dir():
         env["PLAYWRIGHT_BROWSERS_PATH"] = str(local_browsers)
@@ -81,10 +95,11 @@ def main():
             processes.append(server)
             wait_for(api + "/health", server)
             dist = str(run / "dist")
+            config = ["--config", "vite.e2e.config.ts"] if args.suite in ("chapter", "integration") else []
             subprocess.run(["node", "node_modules/vite/bin/vite.js", "build", "--configLoader", "native",
-                "--outDir", dist], cwd=ROOT / "frontend", env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+                *config, "--outDir", dist], cwd=ROOT / "frontend", env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
             vite = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "preview", "--configLoader", "native",
-                "--outDir", dist,
+                *config, "--outDir", dist,
                 "--host", "127.0.0.1", "--port", str(frontend), "--strictPort"],
                 cwd=ROOT / "frontend", env=env, stdout=log, stderr=subprocess.STDOUT)
             processes.append(vite)
@@ -95,11 +110,12 @@ def main():
                 "game": ["game.spec.ts", "chapter-one-coordinates.spec.ts", "game-atlas.spec.ts"],
                 "mobile": ["adventure-mobile.spec.ts"],
                 "chapter": [rf"chapters[\\/]ch{args.chapter}"] if args.chapter else [],
+                "integration": ["chapter-integration.spec.ts"],
             }
             selected = ["game", "villa", "mobile"] if args.suite == "all" else [args.suite]
             if args.suite == "all" and (ROOT / "frontend" / "tests" / "chapters").is_dir():
                 selected.append("chapter")
-            print(f"Артефакты проверки {run}", flush=True)
+            print(f"E2E_SESSION={run}", flush=True)
             result = 0
             for suite in selected:
                 options = ["chapters"] if suite == "chapter" and not args.chapter else suites[suite]

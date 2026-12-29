@@ -3,13 +3,13 @@ from app.chapter_contract import ChapterModule
 from app.game_content import Chapter, Scene, Hotspot
 
 CHAPTER = ChapterModule(
-    slug="chapter-slug",
+    slug="chXX",
     number=int("XX"),
-    previous="previous-slug",
+    previous="previous-slug",  # See the identity table in the contract.
     locations="Название локации",
     chapter=Chapter(
-        id="stable-chapter-id", story="Убийство на Ривьере",
-        title="Название главы", description="Описание", published=False,
+        id="chXX", story="Убийство на Ривьере",
+        title="Название из таблицы", description="Описание", published=False,
         wait_seconds=0, rewards=[0, 0, 0],
         items={}, notes={"note-id": "Текст заметки"},
         scenes=[Scene(

@@ -2,6 +2,7 @@
 import os
 import re
 import time
+from collections import deque
 from copy import deepcopy
 from .game_content import Chapter
 from .chapter_registry import chapters, by_id, BUILTIN_PUZZLES
@@ -138,29 +139,63 @@ def validate_chapter(ch, spec=None):
         if g.scene not in scenes or not any(o.id==g.target for o in scenes[g.scene].objects):
             raise ValueError("Цель подсказки отсутствует")
         check(g.done+g.requires+g.unless,known)
-    # Compute reachable actions until a fixed point. Unresolved actions imply
-    # circular dependencies or a scene that cannot be entered.
-    reachable=set()
-    visited=set()
-    while True:
-        before=(len(reachable),len(visited))
-        for w in ch.waits:
-            if set(w.starts)<=reachable: reachable.add("w:"+w.id)
-        for s in ch.scenes:
-            if not set(s.requires)<=reachable: continue
-            visited.add(s.id)
-            for o in s.objects:
-                if not set(o.requires)<=reachable or (o.uses and "i:"+o.uses not in reachable): continue
-                reachable.add("f:"+o.id);reachable.update(o.grants)
-                if o.kind=="puzzle": reachable.add("p:"+o.puzzle)
-                for c in o.choices:
-                    if set(c.requires)<=reachable: reachable.update(c.grants)
-        if before==(len(reachable),len(visited)): break
-    if len(visited)!=len(scenes) or any("f:"+o.id not in reachable for o in objects) or any("p:"+p not in reachable for p in puzzles):
-        raise ValueError("Есть недостижимая сцена, объект или циклическая зависимость")
-    if not set(ch.finish).issubset(reachable) or any(not set(r)<=reachable for r in ch.star_requirements):
-        raise ValueError("Недостижимая цель")
+    validate_reachability(ch, scenes, spec.transition_requires if spec else ())
     return ch
+
+
+def validate_reachability(ch, scenes, transition_requires=()):
+    """Follow actual travel edges and the grants made by act. Waiting is possible in any scene."""
+    start=ch.scenes[0]
+    if start.requires: raise ValueError("Начальная сцена не должна иметь условий входа")
+    queue=deque([(start.id, frozenset())])
+    states={sid:[] for sid in scenes}
+    visited=set(); accessible=set(); solved=set()
+    goals=set(ch.finish).union(transition_requires, *(set(r) for r in ch.star_requirements))
+    complete=False
+    while queue:
+        sid, incoming=queue.popleft()
+        ts=set(incoming)
+        scene=scenes[sid]
+        visited.add(sid)
+        # Actions and elapsed waits can only add tokens. Saturate this scene before leaving.
+        while True:
+            before=len(ts)
+            for w in ch.waits:
+                if set(w.starts)<=ts: ts.update(["w:"+w.id,*w.grants])
+            for o in scene.objects:
+                if o.kind=="travel" or not set(o.requires)<=ts: continue
+                if o.uses and o.kind!="focus" and "i:"+o.uses not in ts: continue
+                if o.parent and "f:"+o.parent not in ts: continue
+                if o.kind=="talk":
+                    choices=[c for c in o.choices if set(c.requires)<=ts]
+                    if not choices: continue
+                    accessible.add(o.id)
+                    for c in choices: ts.update(["f:"+o.id,*o.grants,*c.grants])
+                else:
+                    accessible.add(o.id)
+                    if "f:"+o.id in ts: continue
+                    if o.kind=="focus": ts.add("f:"+o.id)
+                    else:
+                        ts.update(["f:"+o.id,*o.grants])
+                        if o.kind=="puzzle": ts.add("p:"+o.puzzle)
+            if before==len(ts): break
+        solved.update(p.id for p in ch.puzzles if "p:"+p.id in ts)
+        complete=complete or goals<=ts
+        frozen=frozenset(ts)
+        # A previous visit with at least these tokens can do everything this visit can.
+        if any(frozen<=old for old in states[sid]): continue
+        states[sid]=[old for old in states[sid] if not old<=frozen]+[frozen]
+        for o in scene.objects:
+            if o.kind!="travel" or not set(o.requires)<=ts: continue
+            destination=scenes[o.destination]
+            if not set(destination.requires)<=ts: continue
+            accessible.add(o.id)
+            # Travel changes scene only. It never grants f:travel or object grants.
+            queue.append((destination.id,frozen))
+    objects={o.id for s in ch.scenes for o in s.objects}
+    if visited!=set(scenes) or accessible!=objects or solved!={p.id for p in ch.puzzles}:
+        raise ValueError("Есть недостижимая сцена, объект или циклическая зависимость")
+    if not complete: raise ValueError("Недостижимая цель")
 
 def content(db,slug="belmor"):
     spec=chapters().get(slug)

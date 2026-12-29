@@ -2,7 +2,7 @@ import type { ChapterUI } from '../../chapter-ui'
 import './chapter.css'
 
 const ui: ChapterUI = {
-  slug: 'chapter-slug',
+  slug: 'chXX',
   number: Number('XX'),
   cover: { landscape: '/chapters/chXX/cover.webp',
     portrait: '/chapters/chXX/cover-portrait.webp', alt: 'Описание обложки' },
