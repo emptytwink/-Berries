@@ -1,0 +1,66 @@
+.chapter-ch05 .port-docs, .chapter-ch05 .port-cargo { display:grid; gap:12px; min-width:0; color:#39291d; }
+.chapter-ch05 .port-docs p, .chapter-ch05 .port-cargo p { margin:0; line-height:1.45; }
+.chapter-ch05 .port-reference, .chapter-ch05 .port-book, .chapter-ch05 .port-paper {
+  border:1px solid #aa8555; border-radius:5px; background:#f5e8d0;
+  box-shadow:inset 0 0 18px #9a6b2520, 0 2px 5px #24170c25;
+}
+.chapter-ch05 .port-reference summary, .chapter-ch05 .port-book > header, .chapter-ch05 .port-paper header {
+  font-family:Georgia,serif; font-weight:700; padding:10px 12px; color:#4c3322;
+}
+.chapter-ch05 .port-reference summary { cursor:pointer; min-height:44px; }
+.chapter-ch05 .port-book { padding:5px 10px 10px; }
+.chapter-ch05 .port-book header { border-bottom:2px solid #9a764a; padding-inline:2px; }
+.chapter-ch05 .port-book small, .chapter-ch05 .port-paper small { display:block; font:500 12px system-ui; margin-top:3px; }
+.chapter-ch05 .port-entry, .chapter-ch05 .port-book nav button, .chapter-ch05 .port-tools button, .chapter-ch05 .port-positions button {
+  min-height:44px; border:1px solid #a68a61; border-radius:4px; background:#fff3dd; color:#39291d;
+  font:500 14px system-ui; cursor:pointer; padding:7px 10px;
+}
+.chapter-ch05 .port-entry { display:block; width:100%; text-align:left; border:0; border-bottom:1px solid #c5aa81; border-radius:0; background:transparent; }
+.chapter-ch05 .port-entry b, .chapter-ch05 .port-entry span { display:block; }
+.chapter-ch05 .port-entry span { font-size:12px; margin-top:3px; }
+.chapter-ch05 .port-entry[aria-pressed=true] { background:#e4cc9f; }
+.chapter-ch05 .port-entry[aria-pressed=true] b { text-decoration:underline; text-underline-offset:3px; }
+.chapter-ch05 .port-book nav, .chapter-ch05 .port-tools, .chapter-ch05 .port-positions { display:flex; flex-wrap:wrap; gap:7px; margin-top:8px; }
+.chapter-ch05 .port-book nav { justify-content:space-between; }
+.chapter-ch05 .port-paper { padding:10px 13px; font-family:Georgia,serif; }
+.chapter-ch05 .port-paper header { padding:0 0 7px; margin-bottom:7px; border-bottom:1px solid #b5986a; }
+.chapter-ch05 .port-paper p { font-size:14px; }
+.chapter-ch05 .port-signature { font:italic 22px Georgia,serif !important; color:#493a56; text-decoration:underline; text-underline-offset:4px; }
+.chapter-ch05 .port-signature[data-hand="41"] { font-family:Georgia,serif !important; letter-spacing:2px; transform:rotate(-2deg); }
+.chapter-ch05 .port-signature[data-hand="74"] { font-family:cursive !important; letter-spacing:-1px; }
+.chapter-ch05 .port-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); gap:8px; }
+.chapter-ch05 .port-pair > div { min-width:0; display:grid; align-content:start; gap:5px; }
+.chapter-ch05 .port-pair .port-paper { min-width:0; overflow-wrap:anywhere; }
+.chapter-ch05 .port-pair .port-signature { font-size:clamp(15px,4vw,22px) !important; }
+.chapter-ch05 .port-painting { display:grid; gap:4px; padding:9px; border:1px solid #aa8555; background:#f5e8d0; font:14px Georgia,serif; }
+.chapter-ch05 .port-painting svg { display:block; width:100%; max-height:100px; border:4px solid #775235; box-sizing:border-box; }
+.chapter-ch05 .port-docs fieldset { border:1px solid #af9066; border-radius:5px; padding:8px 10px; margin:0; min-width:0; }
+.chapter-ch05 .port-docs legend { font-weight:650; }
+.chapter-ch05 .port-docs label { display:flex; flex-direction:row; align-items:center; gap:9px; min-height:44px; cursor:pointer; font-size:14px; font-weight:500; }
+.chapter-ch05 .port-docs input { flex:none; width:19px; height:19px; margin:0; padding:0; accent-color:#805321; }
+.chapter-ch05 .port-feedback { color:#803a22; font-weight:600; }
+.chapter-ch05 .port-caption { font-size:14px; color:#59412b; }
+.chapter-ch05 .port-grid { position:relative; width:min(100%, 430px); aspect-ratio:1; margin:16px auto 0; touch-action:none;
+  background-color:#c5ab80; background-image:linear-gradient(#8d765b66 1px,transparent 1px),linear-gradient(90deg,#8d765b66 1px,transparent 1px);
+  background-size:calc(100% / var(--size)) calc(100% / var(--size)); border:3px solid #725535; border-radius:4px; box-sizing:border-box; }
+.chapter-ch05 .port-exit { position:absolute; right:0; top:calc(2 * 100% / var(--size)); height:calc(100% / var(--size)); width:calc(100% / var(--size)); display:grid; place-items:center; font-size:10px; color:#365139; background:#d8dfb5; border:1px dashed #60764c; }
+.chapter-ch05 .port-crate { position:absolute; box-sizing:border-box; border:3px solid #594632; border-radius:3px; color:#291d12;
+  background:linear-gradient(135deg,#594632 0 8%,transparent 8% 92%,#594632 92%),linear-gradient(90deg,#9c6a37 1px,transparent 2px),repeating-linear-gradient(0deg,#c99454 0 5px,#b78044 6px 7px,#d2a162 8px 12px);
+  box-shadow:inset 0 0 0 2px #e2b37a,1px 2px 3px #4e372b88; display:flex; align-items:center; justify-content:center; gap:3px;
+  touch-action:none; user-select:none; cursor:grab; transition:left .16s ease,top .16s ease; padding:0; }
+.chapter-ch05 .port-crate.target { border-color:#81572e; box-shadow:inset 0 0 0 2px #eac579,0 0 0 2px #856020; z-index:2; }
+.chapter-ch05 .port-grid.dragging .port-crate { transition:none; }
+.chapter-ch05 .port-crate.selected { outline:2px solid #fff3c9; outline-offset:-4px; z-index:3; }
+.chapter-ch05 .port-crate span { background:#f5e2b9; border:1px solid #9b794b; padding:2px 4px; font:700 14px Georgia,serif; transform:rotate(-3deg); }
+.chapter-ch05 .port-crate small { font-size:12px; }
+.chapter-ch05 button:focus-visible, .chapter-ch05 summary:focus-visible, .chapter-ch05 input:focus-visible { outline:3px solid #832d50; outline-offset:2px; }
+.chapter-ch05 .dialogue-portrait .character-art { display:block; width:120px; height:120px; object-fit:cover; margin:0 auto; border:2px solid #aa8555; border-radius:4px; }
+.chapter-ch05 .port-tools button:disabled, .chapter-ch05 .port-book button:disabled { opacity:.5; cursor:default; }
+@media (max-width:430px) {
+  .chapter-ch05 .port-docs, .chapter-ch05 .port-cargo { gap:9px; }
+  .chapter-ch05 .port-book, .chapter-ch05 .port-paper { padding-inline:8px; }
+  .chapter-ch05 .port-crate small { position:absolute; right:3px; bottom:1px; font-size:10px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .chapter-ch05 .port-crate { transition:none; }
+}
