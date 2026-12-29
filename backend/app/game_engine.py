@@ -229,7 +229,8 @@ def find_scene(ch,id):
 def find_object(ch,st,id):
     scene=find_scene(ch,st["scene"])
     obj=next((o for o in scene.objects if o.id==id),None) if scene else None
-    if not obj or not meets(obj.requires,st): fail("Объект пока недоступен",403)
+    if not obj or not meets(obj.requires,st) or obj.parent!=(st.get("focus") or ""):
+        fail("Объект пока недоступен",403)
     return obj
 def grant(st,values):
     st["tokens"]=sorted(tokens(st)|set(values))
@@ -495,7 +496,7 @@ def view(ch,st,version,sandbox,now=None):
         if spec and o.id in spec.hide_completed and "f:"+o.id in ts:
             continue
         detail_text=""
-        if o.detail:
+        if o.detail and (o.kind != "puzzle" or "p:"+o.puzzle in ts):
             detail_text=next((ch.items[t[2:]].get("description","") for t in o.grants
                               if t.startswith("i:") and t[2:] in ch.items),
                              next((ch.notes[t[2:]] for t in o.grants
@@ -536,6 +537,8 @@ def view(ch,st,version,sandbox,now=None):
                 public["data"]=projected.model_dump(mode="json")
                 if handler.verified:
                     public["data"]["verified"]=st.get("puzzle_drafts",{}).get(p.id,{})
+                if handler.reveal:
+                    public["data"].update(handler.reveal(p,public["data"].get("verified",{})))
             active={"id":o.id,"type":"puzzle","puzzle":public}
         elif o and o.kind=="talk":
             active={"id":o.id,"type":"talk","title":o.label,

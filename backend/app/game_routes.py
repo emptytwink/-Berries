@@ -1,11 +1,14 @@
 from copy import deepcopy
+import hashlib
+import json
 from typing import Literal
 import time
-from fastapi import Depends
+from fastapi import Depends, Header, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from .game_content import Chapter, BELMOR_DRAFT_MAP
 from .chapter_registry import chapters
+from .chapters.full_game_upgrade import requires_full_game_review
 from .game_engine import (validate_chapter, content, initial, view, act, reconcile,
                           meets, grant, finish_object, find_scene, find_object, puzzle_for, update_waits)
 from .models import GameProgress, GameContent
@@ -26,6 +29,10 @@ class TestAction(BaseModel):
     target: str = Field(default="",max_length=80)
     version: int = Field(ge=0)
 
+def content_etag(ch):
+    data=json.dumps(ch.model_dump(mode="json"),sort_keys=True,ensure_ascii=False,separators=(",",":"))
+    return '"'+hashlib.sha256(data.encode("utf-8")).hexdigest()+'"'
+
 def install_game(app,current,mutation,admin,admin_write,writing):
     for spec in chapters().values(): validate_chapter(spec.chapter,spec)
     def access(user,sandbox):
@@ -42,10 +49,17 @@ def install_game(app,current,mutation,admin,admin_write,writing):
         if row.version!=version: fail("Прогресс изменился на другом устройстве. Обнови сцену.",409)
     def save(row,st):
         row.state=st;row.version+=1
+    def published_ready(db,spec):
+        if not spec: return False
+        ch=content(db,spec.slug)
+        return ch.published and not requires_full_game_review(ch,spec.chapter)
     def unlocked(db,slug,user,sandbox,seen=None):
         spec=chapters().get(slug)
         if not spec or (spec.admin_only and not user["admin"]): return False
+        # Administrative previews have separate saves and never award currency.
+        if sandbox and user["admin"]: return True
         ch=content(db,slug)
+        if requires_full_game_review(ch,spec.chapter): return False
         if not ch.published and not (sandbox and user["admin"]): return False
         if spec.previous is None: return True
         seen=set() if seen is None else seen
@@ -110,16 +124,40 @@ def install_game(app,current,mutation,admin,admin_write,writing):
             save(row,st)
             return {"game":present(db,ch,st,row.version,sandbox,user),"message":message}
 
-    @app.get("/api/v1/admin/game/{slug}")
-    def get_content(slug:str,user=Depends(admin)):
+    @app.get("/api/v1/admin/game/catalog")
+    def game_catalog(user=Depends(admin)):
         with writing() as db:
-            return content(db,slug).model_dump(mode="json")
+            result=[]
+            for spec in chapters().values():
+                ch=content(db,spec.slug)
+                previous=chapters().get(spec.previous) if spec.previous else None
+                previous_ready=not spec.previous or published_ready(db,previous)
+                try:
+                    validate_chapter(ch,spec)
+                    valid=True
+                except ValueError:
+                    valid=False
+                needs_review=requires_full_game_review(ch,spec.chapter)
+                result.append({"slug":spec.slug,"number":spec.number,"title":ch.title,
+                               "published":ch.published,"can_publish":valid and previous_ready and not needs_review,
+                               "valid":valid,"previous_ready":previous_ready,"needs_review":needs_review})
+            return result
+
+    @app.get("/api/v1/admin/game/{slug}")
+    def get_content(slug:str,response:Response,user=Depends(admin)):
+        with writing() as db:
+            ch=content(db,slug)
+            response.headers["ETag"]=content_etag(ch)
+            return ch.model_dump(mode="json")
 
     @app.put("/api/v1/admin/game/{slug}")
-    def put_content(slug:str,ch:Chapter,user=Depends(admin_write)):
+    def put_content(slug:str,ch:Chapter,if_match:str|None=Header(default=None),user=Depends(admin_write)):
         spec=chapters().get(slug)
         if not spec: fail("История не найдена",404)
+        if not if_match: fail("Обнови редактор перед сохранением истории",428)
         if ch.id!=spec.chapter.id: fail("Нельзя менять идентификатор главы")
+        if ch.published and requires_full_game_review(ch,spec.chapter):
+            fail("Проверь сохранённую версию главы перед публикацией",409)
         try: validate_chapter(ch,spec)
         except ValueError as e: fail(str(e))
         with writing() as db:
@@ -127,6 +165,12 @@ def install_game(app,current,mutation,admin,admin_write,writing):
                 from sqlalchemy import text
                 db.execute(text("SELECT pg_advisory_xact_lock(734193)"))
             existing=db.scalar(select(GameContent).where(GameContent.id==ch.id).with_for_update())
+            if if_match!=content_etag(content(db,slug)):
+                fail("История изменена в другом окне. Обнови редактор перед сохранением.",409)
+            if ch.published and not content(db,slug).published and spec.previous:
+                previous=chapters().get(spec.previous)
+                if not published_ready(db,previous):
+                    fail("Сначала опубликуй предыдущую главу",409)
             has_progress=db.scalar(select(GameProgress.id).where(GameProgress.chapter==ch.id).limit(1))
             if has_progress:
                 old=content(db,slug)
@@ -137,7 +181,7 @@ def install_game(app,current,mutation,admin,admin_write,writing):
             if existing: existing.content=ch.model_dump(mode="json")
             else: db.add(GameContent(id=ch.id,content=ch.model_dump(mode="json")))
             audit(db,user["id"],"game.content",ch.id)
-            return {"ok":True}
+            return {"ok":True,"etag":content_etag(ch)}
 
     @app.post("/api/v1/admin/game/{slug}/test")
     def test_action(slug:str,data:TestAction,user=Depends(admin_write)):

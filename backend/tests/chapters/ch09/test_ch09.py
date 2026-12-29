@@ -11,7 +11,7 @@ def test_contract_and_answers():
     validate_chapter(ch, CHAPTER)
     assert (CHAPTER.slug, CHAPTER.previous, ch.id, ch.wait_seconds) == ("ch09", "ch08", "ch09", 0)
     assert not ch.published and not ch.waits
-    assert len(ch.puzzles) == 7
+    assert len(ch.puzzles) == 8
     for puzzle in ch.puzzles:
         assert correct(puzzle, puzzle.answer, CHAPTER)
         assert not correct(puzzle, ["wrong"], CHAPTER)
@@ -78,7 +78,7 @@ def test_main_partial_and_optional_after_finish(player):
     meeting(p)
     assert p.action("interact", "admission").status_code == 403
     assert p.action("interact", "final-object").status_code == 403
-    for id in ["inventory","exhibit","receipt","letter","papers","claim","morel","note",
+    for id in ["inventory","exhibit","receipt","letter","papers","claim","morel","entrylog","note",
                "clara","plan","renault","delorme","clara-card"]:
         p.click(id)
     p.click("suspect-object")
@@ -96,7 +96,14 @@ def test_main_partial_and_optional_after_finish(player):
     p.solve("final")
     assert not p.game["finished"] and p.game["stars"] == []
     assert p.game["scene"]["image"].endswith("interview.webp")
-    for id in ["silence","question","admission","fall","record","epilogue",
+    p.click("silence")
+    assert p.action("interact", "question").status_code == 403
+    p.click("interview-object")
+    assert p.game["active"]["puzzle"]["data"]["responses"] == []
+    assert p.action("solve", "interview-object", answer=["log","",""]).status_code == 200
+    assert len(p.game["active"]["puzzle"]["data"]["responses"]) == 1
+    assert p.action("solve", "interview-object", answer=["log","letter","papers"]).status_code == 200
+    for id in ["question","admission","fall","record","epilogue",
                "painting-end","renault-end","clara-end","close"]:
         p.click(id)
     assert p.game["finished"] and p.game["ready"] and p.game["stars"] == [0]

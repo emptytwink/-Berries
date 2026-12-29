@@ -46,6 +46,13 @@ async function board(page: Page, id: string, values: string[], title: string) {
   const d=page.getByRole('dialog')
   await expect(d.getByRole('heading',{name:title,exact:true})).toBeVisible()
   const fields=d.locator('.ch08-slot select')
+  if(id==='meeting') {
+    const options=()=>fields.evaluateAll(selects=>selects.map(s=>Array.from((s as HTMLSelectElement).options).map(o=>o.value)))
+    const before=await options()
+    await page.reload()
+    await expect(d.getByRole('heading',{name:title,exact:true})).toBeVisible()
+    expect(await options()).toEqual(before)
+  }
   if(id==='alias') await expect(d.getByRole('radio')).toHaveCount(12)
   else await expect(fields).toHaveCount(values.length)
   if(id==='folder') {
@@ -58,7 +65,7 @@ async function board(page: Page, id: string, values: string[], title: string) {
     await page.screenshot({path:join(process.env.GAME_SCREENSHOT_DIR,'ch08-motive.png'),animations:'disabled'})
   }
   if(id==='alias') {
-    for(let i=0;i<values.length;i++) await d.getByRole('radio').nth(i*3).check()
+    for(let i=0;i<values.length;i++) await d.locator('.ch08-slot').nth(i).locator('input[value="'+values[i]+'"]').check()
   } else {
     for(let i=0;i<values.length;i++) await fields.nth(i).selectOption(values[i])
   }
@@ -91,10 +98,10 @@ test('три связки, дополнительные задачи и ожид
   await object(page,'go-hotel-gallery'); await object(page,'go-desk'); await object(page,'editor')
   await board(page,'meeting',['note','clara','limits'],'Обстоятельства встречи')
   await board(page,'motive',['inventory','family','receipt','signature','limits'],'Собери мотив')
-  await board(page,'opportunity',['claim','morel','interval','corridor'],'Собери возможность')
+  await board(page,'opportunity',['claim','log','interval','gallery'],'Собери возможность')
   await board(page,'origin',['extract','certified','original','oral','laurent','russo'],'Оригинал или копия')
   await board(page,'alias',['reno','reno','letter','alias'],'Псевдоним Равеля')
-  await board(page,'route',['verno','train','hotel','red'],'Путь конверта')
+  await board(page,'route',['laurent','train','hotel','red'],'Путь конверта')
   await board(page,'folder',['m','o','c'],'Финальная проверка папки')
   await object(page,'go-hotel-desk'); await object(page,'go-office'); await object(page,'transfer')
   await expect.poll(async()=> (await (await page.request.get('/api/v1/game/ch08')).json()).stars).toEqual([0,1,2])

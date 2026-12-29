@@ -27,10 +27,20 @@ class Player:
         if r.status_code==200: self.game=r.json()["game"]
         return r
     def ok(self,kind,target="",**kwargs):
+        if kind=="hint": self.focus_target(target)
         r=self.action(kind,target,**kwargs)
         assert r.status_code==200, r.text
         return r.json()
-    def click(self,target,**kw): return self.ok("interact",target,**kw)
+    def focus_target(self,target):
+        obj=next((o for o in self.game["scene"]["objects"] if o["id"]==target),None)
+        if not obj: return
+        parent=obj["parent"] or None
+        if self.game["focus"]==parent: return
+        if self.game["focus"]: self.ok("close_focus")
+        if parent: self.ok("interact",parent)
+    def click(self,target,**kw):
+        self.focus_target(target)
+        return self.ok("interact",target,**kw)
     def solve(self,target,answer,**kw):
         self.click(target,**kw);return self.ok("solve",target,answer=answer)
     def scene(self,target): self.ok("scene",target)
@@ -55,12 +65,16 @@ def through_hotel(p):
 def test_full_chapter_rewards_timer_and_restore(seed,monkeypatch):
     c=client_for(1);p=Player(c)
     assert p.action("scene","room").status_code==403
+    assert p.action("interact","ticket").status_code==403
+    p.click("train-table")
+    p.focus_target("key")
     assert p.action("interact","key").status_code==200
     assert len(p.game["items"])==1
     p.click("key");assert len(p.game["items"])==1
     assert p.action("interact","assemble",item="paper").status_code==403
     through_hotel(p)
     p.click("roomletter")
+    p.focus_target("lock")
     assert p.action("interact","lock").status_code==200
     assert "answer" not in p.game["active"]["puzzle"]
     assert p.action("solve","lock",answer="111").status_code==400
@@ -180,11 +194,13 @@ def test_admin_sandbox_and_editor_are_private(seed):
     assert admin.get("/api/v1/me").json()["balance"]==0
     assert Player(admin).game["version"]==real.game["version"]
     debug("reset");assert p.game["stars"]==[] and not p.game["started"]
-    content=admin.get("/api/v1/admin/game/belmor").json()
+    response=admin.get("/api/v1/admin/game/belmor")
+    content=response.json()
     content["wait_seconds"]=30
-    assert admin.put("/api/v1/admin/game/belmor",json=content).status_code==200
+    assert admin.put("/api/v1/admin/game/belmor",json=content,headers={"If-Match":response.headers["etag"]}).status_code==200
+    response=admin.get("/api/v1/admin/game/belmor")
     content["scenes"][0]["objects"][0]["rect"]=[.9,.9,.5,.5]
-    assert admin.put("/api/v1/admin/game/belmor",json=content).status_code==422
+    assert admin.put("/api/v1/admin/game/belmor",json=content,headers={"If-Match":response.headers["etag"]}).status_code==422
 
 def test_content_validation_rejects_cycles_and_invalid_answers():
     raw=CONTENT.model_dump()

@@ -3,6 +3,7 @@ import json
 from pydantic import BaseModel, Field
 from ...chapter_contract import ChapterModule, PuzzleHandler
 from ...game_content import Chapter, Scene, Hotspot, Puzzle
+from ..full_game_upgrade import upgrade_full_game
 
 BASE = "/chapters/ch04/"
 
@@ -11,14 +12,14 @@ DOCUMENTS = [
     dict(id="inventory", title="Опись", date="1928", type="inventory", columns=[
         dict(id="Номер", text="42"), dict(id="Название", text="Вечерняя бухта"),
         dict(id="Владелец", text="Семья Леклер")], lines=[
-        dict(id="i-owner", text="№ 42 · «Вечерняя бухта», Л. Моро · собственник — семья Леклер"),
+        dict(id="i-owner", text="№ 42 · «Вечерняя бухта», Л. Моро · метка Л-28-14 · собственник — семья Леклер"),
         dict(id="i-room", text="Место хранения на момент описи — зал II")]),
     dict(id="exhibition", title="Запись выставки", date="1930", type="card", lines=[
         dict(id="e-transfer", text="«Вечерняя бухта» · передана на временную выставку. Возврат после закрытия."),
         dict(id="e-place", text="Муниципальная галерея · дело МА-1930-17")]),
     dict(id="receipt", title="Квитанция", date="12 мая 1931", type="receipt", lines=[
         dict(id="r-sale", text="Квитанция о продаже: семья Леклер продала «Вечернюю бухту» Верне."),
-        dict(id="r-sign", text="Подпись на квитанции — Леклер")]),
+        dict(id="r-sign", text="Подпись на квитанции приписана семье Леклер.")]),
     dict(id="letter", title="Письмо семьи", date="1931", type="letter", lines=[
         dict(id="l-denial", text="Мы не давали согласия на продажу и не подписывали квитанцию."),
         dict(id="l-greeting", text="Благодарим за внимание к нашему обращению.")]),
@@ -167,16 +168,17 @@ SCENES = [
 ]
 
 CHAPTER = ChapterModule(
+    upgrade_saved=upgrade_full_game,
     slug="ch04", number=4, previous="ch03", locations="Муниципальный архив",
     visited_navigation=False, puzzle_handlers=HANDLERS, depart_message="Путь к портовым документам открыт",
     chapter=Chapter(
         id="ch04", story="Убийство на Ривьере", title="Запись в архиве",
         description="В муниципальном архиве предстоит сверить историю картины «Вечерняя бухта».",
-        published=False, wait_seconds=86400, rewards=[20,10,10],
+        published=False, exploration_version=1, wait_seconds=86400, rewards=[20,10,10],
         items={}, notes={
             "ch04-request":"Руссо принесла документы по номеру дела Рено.",
             "ch04-dates":"Опись 1928 года предшествует временной выставке 1930 года и квитанции от 12 мая 1931 года.",
-            "ch04-check":"Опись называет семью Леклер, выставка была временной. Квитанция заявляет продажу Верне, семья отрицает согласие и подпись. История перехода собственности требует дополнительной проверки.",
+            "ch04-check":"Опись № 42 называет семью Леклер, выставка по делу МА-1930-17 была временной. Квитанция от 12 мая 1931 года заявляет продажу Верне, семья отрицает согласие и подпись. История перехода собственности требует дополнительной проверки.",
             "ch04-port":"Руссо советует проверить портовую документацию. Найденные записи пока не устанавливают обстоятельства передачи.",
             "ch04-copy":"Заказана копия описи. Подготовка займёт 24 часа.",
             "ch04-index":"Восстановлен архивный номер МА-1930-17.",

@@ -137,3 +137,29 @@ def test_main_without_optional(player):
     p.travel("office")
     p.click("transfer")
     assert p.game["stars"] == [0] and p.balance() == 120
+
+
+def test_guidance_reaches_sources_before_each_board(player):
+    p, _ = player
+    opened = set()
+    for _ in range(150):
+        guide = p.game["guide"]
+        if not guide:
+            break
+        assert not guide["waiting"] and guide["target"], guide
+        target = guide["target"]
+        obj = next(o for o in p.game["scene"]["objects"] if o["id"] == target)
+        assert obj["available"], (guide, obj)
+        short = target.removeprefix("ch08-")
+        if obj["kind"] == "puzzle":
+            name = short.removesuffix("-board")
+            p.solve(name)
+            opened.add(name)
+        elif obj["kind"] == "talk":
+            p.click(short)
+            p.ok("talk", short, choice=p.game["active"]["choices"][0]["id"])
+        else:
+            p.click(short)
+    else:
+        pytest.fail("Подсказки зациклились")
+    assert opened == {"motive", "opportunity", "meeting", "folder", "origin", "alias", "route"}

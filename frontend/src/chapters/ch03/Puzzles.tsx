@@ -73,7 +73,7 @@ export function Ledger({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
     setMessage('Проверь, что выбрана запись Равеля и бирка издателя.');onSolve([row,tag])
   }
   const shown=[...records,...sources].find(d=>d.id===reading)
-  return <section className="chapter-ch03 ch03-puzzle">
+  return <section className="chapter-ch03 ch03-puzzle ch03-ledger">
     <p>{puzzle.prompt}</p>
     {!opened ? <button className="ch03-action" onClick={()=>{setOpened(true);setReading(records[0]?.id||'')}}>Открыть журнал</button> :
       <>

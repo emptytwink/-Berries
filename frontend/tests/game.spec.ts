@@ -11,6 +11,7 @@ test('после сброса игра показывает обложку гл�
   await startGame(page)
   await menuItem(page,'Тестовый режим')
   await page.getByRole('button',{name:'Сбросить тест'}).click()
+  await expect(page.locator('.chapter-cover')).toBeVisible()
   await page.reload()
   await expect(page.getByRole('button',{name:'Начать главу'})).toBeVisible()
   await page.getByRole('button',{name:'Начать главу'}).click()

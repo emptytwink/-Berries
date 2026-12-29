@@ -34,7 +34,7 @@ def wait_for(url, process):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["game", "villa", "mobile", "chapter", "integration", "all"], default="game")
+    parser.add_argument("--suite", choices=["game", "villa", "mobile", "chapter", "integration", "audit", "all"], default="game")
     parser.add_argument("--chapter", help="Two-digit chapter number for the chapter suite")
     parser.add_argument("--browser", choices=["chromium", "webkit"], default="chromium")
     parser.add_argument("--backend-port", type=int)
@@ -48,6 +48,11 @@ def main():
             parser.error(f"Каталог тестов не найден: {chapter_tests}")
     elif args.chapter:
         parser.error("--chapter используется вместе с --suite chapter")
+    if args.suite == "all":
+        jobs = [["--suite", s] for s in ("game", "villa", "mobile", "integration", "audit")]
+        jobs += [["--suite", "chapter", "--chapter", f"{n:02}"] for n in range(3, 10)]
+        return max(subprocess.call([sys.executable, __file__, *job, "--browser", args.browser])
+                   for job in jobs)
     backend = free_port(args.backend_port)
     frontend = free_port(args.frontend_port)
     if backend == frontend:
@@ -96,9 +101,9 @@ def main():
             wait_for(api + "/health", server)
             dist = str(run / "dist")
             config = ["--config", "vite.e2e.config.ts"] if args.suite in ("chapter", "integration") else []
-            subprocess.run(["node", "node_modules/vite/bin/vite.js", "build", "--configLoader", "native",
+            subprocess.run(["node", "node_modules/vite/bin/vite.js", "build",
                 *config, "--outDir", dist], cwd=ROOT / "frontend", env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
-            vite = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "preview", "--configLoader", "native",
+            vite = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "preview",
                 *config, "--outDir", dist,
                 "--host", "127.0.0.1", "--port", str(frontend), "--strictPort"],
                 cwd=ROOT / "frontend", env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -111,6 +116,7 @@ def main():
                 "mobile": ["adventure-mobile.spec.ts"],
                 "chapter": [rf"chapters[\\/]ch{args.chapter}"] if args.chapter else [],
                 "integration": ["chapter-integration.spec.ts"],
+                "audit": ["full-game-mobile.spec.ts"],
             }
             selected = ["game", "villa", "mobile"] if args.suite == "all" else [args.suite]
             if args.suite == "all" and (ROOT / "frontend" / "tests" / "chapters").is_dir():

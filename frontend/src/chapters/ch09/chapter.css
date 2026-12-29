@@ -43,3 +43,12 @@
 .chapter-result-art { display: block; width: 100%; height: auto; border-radius: .6rem; }
 @media (min-width: 768px) { .ch09-rows { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (prefers-reduced-motion: reduce) { .ch09-board * { transition: none !important; } }
+.ch09-interview { display: grid; gap: .75rem; }
+.ch09-interview fieldset { min-width: 0; border: 1px solid #826f55; border-radius: .6rem; padding: .8rem; }
+.ch09-interview-options { display: grid; gap: .5rem; margin: .75rem 0; }
+.ch09-interview-options label { display: flex; flex-direction: row; align-items: center; gap: .6rem; padding: .65rem;
+  min-height: 44px; border: 1px solid #826f55; border-radius: .4rem; cursor: pointer; font-weight: 500; }
+.ch09-interview-options input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; padding: 0; }
+.ch09-interview-options label:has(input:checked) { background: #e6d3ac; color: #292016; }
+.ch09-interview-history { margin: 0; padding-left: 1.4rem; }
+.ch09-interview-history li { padding: .35rem 0; }

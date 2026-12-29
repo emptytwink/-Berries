@@ -41,11 +41,36 @@ async function talk(page: Page, id: string, text: string) {
 }
 async function shot(page: Page, device: string, name: string) {
   if(process.env.CH03_SCREENSHOTS!=='1') return
-  const dir=resolve('..','docs','chapters','ch03','screenshots',device)
+  const dir=process.env.E2E_ARTIFACT_DIR
+    ? resolve(process.env.E2E_ARTIFACT_DIR,'ch03-screenshots',device)
+    : resolve('..','docs','chapters','ch03','screenshots',device)
   mkdirSync(dir,{recursive:true})
   const toast=page.getByRole('button',{name:'Закрыть сообщение'})
   if(await toast.isVisible() && !await page.getByRole('dialog').count()) await toast.tap()
   await page.screenshot({path:resolve(dir,name+'.jpg'),quality:80,animations:'disabled'})
+}
+
+// Exercise the actual modal at both orientations, including narrow phones.
+async function auditDialog(page: Page) {
+  const initial=page.viewportSize()!
+  const dialog=page.getByRole('dialog')
+  for(const [w,h] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194],[1024,768]]) {
+    for(const viewport of [{width:w,height:h},{width:h,height:w}]) {
+      await page.setViewportSize(viewport)
+      await expect(dialog).toBeVisible()
+      await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width)
+      const size=await dialog.evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth}))
+      expect(size.scroll).toBeLessThanOrEqual(size.client+1)
+      const ledger=dialog.locator('.ch03-ledger')
+      if(await ledger.count()) {
+        const lists=await ledger.locator('.ch03-list').evaluateAll(els=>els.map(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length))
+        expect(lists).toEqual([1,1])
+        const narrowest=await ledger.locator('.ch03-drag-label').evaluateAll(els=>Math.min(...els.map(el=>el.getBoundingClientRect().width)))
+        expect(narrowest).toBeGreaterThan(65)
+      }
+    }
+  }
+  await page.setViewportSize(initial)
 }
 async function waitForDialogScroll(dialog: ReturnType<Page['getByRole']>) {
   await dialog.evaluate(el=>new Promise<void>(resolve=>{
@@ -130,6 +155,17 @@ for(const device of ['iphone','ipad'] as const) test('прохождение и 
   try {
     const page=await context.newPage()
     await player(page,request)
+    if(device==='iphone') {
+      for(const name of ['Инвентарь','Блокнот']) {
+        await page.getByRole('button',{name,exact:true}).tap()
+        await auditDialog(page)
+        await page.getByRole('dialog').getByRole('button',{name:'Закрыть'}).tap()
+      }
+      await page.getByRole('button',{name:'Меню игры'}).tap()
+      await page.getByRole('button',{name:'Карта',exact:true}).tap()
+      await auditDialog(page)
+      await page.getByRole('dialog').getByRole('button',{name:'Закрыть'}).tap()
+    }
     await shot(page,device,'01-hall')
     for(const [w,h] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194],[568,320],[667,375],[844,390],[932,430],[1024,768],[1194,834]]) {
       await page.setViewportSize({width:w,height:h})
@@ -145,6 +181,7 @@ for(const device of ['iphone','ipad'] as const) test('прохождение и 
     await object(page,'ch03-to-counter')
     await object(page,'ch03-ledger')
     await button(page,'Открыть журнал')
+    if(device==='iphone') await auditDialog(page)
     await shot(page,device,'02-register')
     await scrollCards(page,'[data-drop="r04"]')
     await page.locator('[data-drop="r12"]').tap()
@@ -164,8 +201,17 @@ for(const device of ['iphone','ipad'] as const) test('прохождение и 
     await expect(page.getByRole('dialog')).toContainText('Для «Вечерней бухты» оставьте имя из записи № 12.')
     await shot(page,device,'06-letter')
     await button(page,'Убрать письмо')
+    if(device==='iphone') {
+      for(const [name,filename] of [['Инвентарь','12-inventory'],['Блокнот','13-notebook']]) {
+        await page.getByRole('button',{name,exact:true}).tap()
+        await auditDialog(page)
+        await shot(page,device,filename)
+        await page.getByRole('dialog').getByRole('button',{name:'Закрыть'}).tap()
+      }
+    }
     await object(page,'ch03-meeting-desk')
     await object(page,'ch03-proof')
+    if(device==='iphone') await auditDialog(page)
     const dialog=page.getByRole('dialog')
     const add=(title:string)=>dialog.locator('.ch03-source').filter({hasText:title}).getByRole('button',{name:'Добавить в связь'})
     for(const title of ['Меню отеля','Запись № 12','Багаж № 7','Квитанция на корректуру']) await add(title).tap()
@@ -190,12 +236,18 @@ for(const device of ['iphone','ipad'] as const) test('прохождение и 
     await button(page,'Проверить архивный номер')
     await object(page,'ch03-request')
     await expect(dialog).toContainText('Глава III завершена')
+    if(device==='iphone') await auditDialog(page)
     await shot(page,device,'08-complete')
     await button(page,'Продолжить осмотр')
     await expect(page.getByRole('timer',{name:'Время ожидания'})).toBeVisible()
+    if(device==='iphone') {
+      await shot(page,device,'14-waiting')
+      await expect(page.getByRole('timer',{name:'Время ожидания'})).toContainText('Ответ архива')
+    }
     await page.reload()
     await expect(page.getByRole('timer',{name:'Время ожидания'})).toBeVisible()
     await object(page,'ch03-route')
+    if(device==='iphone') await auditDialog(page)
     await page.getByRole('button',{name:'18:30',exact:true}).tap()
     await dialog.getByRole('button',{name:/Отель Поставить время/}).first().tap()
     for(const [time,index] of [['18:45',1],['19:10',2]] as const) {
@@ -206,6 +258,7 @@ for(const device of ['iphone','ipad'] as const) test('прохождение и 
     await button(page,'Проверить маршрут')
     await object(page,'ch03-meeting-desk')
     await object(page,'ch03-draft')
+    if(device==='iphone') await auditDialog(page)
     await page.setViewportSize({width:device==='iphone'?390:768,height:568})
     await scrollCards(page,'[data-drop="d-a"]')
     await page.setViewportSize({width,height})

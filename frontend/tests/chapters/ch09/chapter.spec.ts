@@ -41,7 +41,8 @@ async function solve(page: Page, name: string, values: string[]) {
   if(name==='Ложные следы') {
     for (const [person,source] of [['Рено','Редакция'],['Клара','Письмо'],['Лоран','Журнал']]) {
       const row=d.getByRole('row').filter({has:page.getByRole('rowheader',{name:person,exact:true})})
-      await row.getByRole('radio',{name:new RegExp(person)}).nth(['Редакция','Письмо','Журнал'].indexOf(source)).check()
+      const id=({Редакция:'alias',Письмо:'personal',Журнал:'copy'} as Record<string,string>)[source]
+      await row.locator('input[value="'+id+'"]').check()
     }
   } else for (const [i,v] of values.entries()) await d.locator('select').nth(i).selectOption(v)
   await d.getByRole('button',{name:'Проверить связи'}).click()
@@ -71,11 +72,16 @@ for (const device of ['iPhone 13','iPad Pro 11'] as const) {
       await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-label','Сцена: Стол с доказательствами')
       await shot(page,device+'-meeting')
       for (const name of ['Опись 1928 года','Выставочная запись 1930 года','Квитанция 1931 года',
-        'Письмо семьи Леклер','Документы Делорма','Заявление Делорма','Показание Мореля',
+        'Письмо семьи Леклер','Документы Делорма','Заявление Делорма','Показание Мореля','Журнал швейцара',
         'Записка Верне','Показание Клары','План коридора','Карточка Рено','Карточка Делорма','Карточка Клары'])
         await read(page,name)
       await pick(page,'Выбор подозреваемого')
       let d=page.getByRole('dialog')
+      const options=()=>d.locator('select').evaluateAll(selects=>selects.map(s=>Array.from((s as HTMLSelectElement).options).map(o=>o.value)))
+      const before=await options()
+      await page.reload()
+      await expect(d.getByRole('heading',{name:'Выбор подозреваемого',exact:true})).toBeVisible()
+      expect(await options()).toEqual(before)
       await d.locator('select').nth(0).selectOption('delorme')
       await d.locator('select').nth(1).selectOption('alias')
       await d.getByRole('button',{name:'Проверить связи'}).click()
@@ -105,7 +111,22 @@ for (const device of ['iPhone 13','iPad Pro 11'] as const) {
       await d.getByRole('button',{name:'Проверить связи'}).click()
       await expect(d).toHaveCount(0)
       await shot(page,device+'-interview')
-      for (const name of ['Пауза','Вопрос инспектора','Ответ Делорма','Продолжение признания','Запись инспектора'])
+      await read(page,'Пауза')
+      await pick(page,'Предъявление доказательств')
+      d=page.getByRole('dialog')
+      await shot(page,device+'-evidence-interrogation')
+      await d.locator('input[value="garden"]').check()
+      await d.getByRole('button',{name:'Предъявить доказательство'}).click()
+      await expect(d.getByText('Шаг 1 из 3')).toBeVisible()
+      await expect(d.getByRole('status')).toContainText('Проверь, какое свидетельство')
+      for (const id of ['log','letter','papers']) {
+        await d.locator('input[value="'+id+'"]').check()
+        await d.getByRole('button',{name:'Предъявить доказательство'}).click()
+        if(id!=='papers') await expect(d.getByText('Шаг '+(id==='log'?2:3)+' из 3')).toBeVisible()
+        if(id==='log') await expect(d.getByText(/Делорм отводит взгляд/)).toBeVisible()
+      }
+      await expect(d).toHaveCount(0)
+      for (const name of ['Вопрос инспектора','Ответ Делорма','Продолжение признания','Запись инспектора'])
         await read(page,name)
       await page.getByRole('button',{name:'К заключительной сцене'}).click()
       for (const name of ['Судьба картины','Слова Рено','Слова Клары']) await read(page,name)

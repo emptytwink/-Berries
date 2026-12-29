@@ -34,6 +34,15 @@ def test_content_and_documents():
     assert check_documents(similar, similar.answer)
     assert all(not d.signature and not d.recipient for d in project_documents(ledger).records)
 
+def test_port_receipt_records_document_collection():
+    ledger, _, signature, _, _ = CHAPTER.chapter.puzzles
+    shipment = next(record for record in ledger.config["public"]["records"] if record["id"] == "r47")
+    receipt = next(record for record in signature.config["public"]["receipts"] if record["id"] == "k47")
+    assert shipment["date"] == receipt["date"] == "12 мая 1931"
+    assert shipment["recipient"] == receipt["recipient"] == "Анри Делорм"
+    assert shipment["receipt"] == receipt["receipt"] == "К-47"
+    assert "выдачи документов" in CHAPTER.chapter.notes["ch05-recipient"]
+
 
 def test_signature_requires_matching_document_and_strokes():
     from copy import deepcopy

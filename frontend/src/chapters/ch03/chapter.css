@@ -232,3 +232,18 @@
 .chapter-ch03 .ch03-scrap-group .ch03-drag { touch-action: pan-y pinch-zoom; }
 
 .chapter-ch03 .ch03-source:has(.ch03-paper) { grid-column: 1 / -1; }
+
+/* The dialog is narrower than the viewport, especially on tablets. */
+.chapter-ch03.ch03-ledger .ch03-list { grid-template-columns: minmax(0, 1fr); }
+.chapter-ch03.ch03-ledger .ch03-drag-label { overflow-wrap: normal; }
+.chapter-ch03.ch03-ledger .ch03-grip { flex: 0 0 44px; }
+@media (max-width: 600px) {
+  .chapter-ch03.ch03-ledger .ch03-doc-grid {
+    grid-template-columns: minmax(0, 1fr);
+    background: repeating-linear-gradient(0deg,#f5e5c7 0px,#f5e5c7 23px,#e6d3b1 24px,#f5e5c7 25px);
+  }
+  .chapter-ch03.ch03-ledger .ch03-doc-grid > div + div {
+    border-top: 1px solid #aa8555;
+    padding-top: 10px;
+  }
+}

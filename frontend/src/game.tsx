@@ -273,7 +273,7 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
           <div className="goal-copy">
             <p>{goal}</p>
             {game.ends_at&&!ready&&<small role="timer" aria-label="Время ожидания"><Clock size={14}/> {ui?.waitingLabel||'До продолжения'} {formatTime(remaining)}</small>}
-            {game.guide?.waiting&&game.waits.map(w=><small key={w.id}><Clock size={14}/> {formatTime(w.ends_at-clock-offset.current)}</small>)}
+            {game.guide?.waiting&&game.waits.map(w=><small key={w.id}><Clock size={14}/> {w.title} · {formatTime(w.ends_at-clock-offset.current)}</small>)}
             {guideHint&&guideHint!==goal&&<small role="status">{guideHint}</small>}
             {idle&&!guideHint&&<small>Нужна подсказка? Нажми знак вопроса.</small>}
           </div>

@@ -2,6 +2,7 @@
 from ...chapter_contract import ChapterModule
 from ...game_content import Chapter, Hotspot, Scene, StoryWait
 from .puzzles import HANDLERS, PUZZLES
+from ..full_game_upgrade import upgrade_full_game
 
 BASE = "/chapters/ch07/"
 
@@ -55,7 +56,10 @@ SCENES = [
         obj("alibi-statement","Заявление Делорма",(.35,.64,.27,.12),
             message="Делорм утверждает, что непрерывно находился у входа с 21:40 до 22:15. Сверь заявление с наблюдениями.",
             requires=["f:ch07-morel"],grants=["n:ch07-statement"]),
-        game("alibi","Проверить алиби",(.65,.39,.18,.12),["f:ch07-alibi-statement","f:ch07-clara","f:ch07-arrival"],
+        obj("porter-log","Запись швейцара",(.25,.29,.26,.12),
+            message="В журнале швейцара Делорм отмечен у входа в 21:38 и 21:56, в галерее в 21:47. До галереи четыре минуты пути. Запись прямо противоречит непрерывному пребыванию у входа.",
+            requires=["f:ch07-alibi-statement"],grants=["n:ch07-porter-log"]),
+        game("alibi","Проверить алиби",(.65,.39,.18,.12),["f:ch07-alibi-statement","f:ch07-porter-log","f:ch07-clara","f:ch07-arrival"],
              ["n:ch07-conflict"]),
         travel("gallery-niche","К нише возле галереи",(.80,.48,.16,.24),"niche",["p:ch07-alibi"]),
         travel("gallery-corridor","В коридор",(.01,.17,.13,.36),"corridor"),
@@ -97,8 +101,10 @@ GUIDES = [
           ["Морель был возле галереи.","Проверь записи слева.","Открой показание Мореля."],"f:ch07-morel",["f:ch07-clara"]),
     guide("statement","gallery","alibi-statement","Изучи заявление Делорма.",
           ["Заявление лежит под картиной.","Сверь его с показанием Мореля.","Открой заявление в центре."],"f:ch07-alibi-statement",["f:ch07-morel"]),
+    guide("porter-log","gallery","porter-log","Сверь журнал швейцара.",
+          ["В журнале есть отметки о проходе.","Проверь время 21:47.","Открой запись швейцара слева."],"f:ch07-porter-log",["f:ch07-alibi-statement"]),
     guide("alibi","gallery","alibi","Найди противоречие в алиби.",
-          ["Сопоставь место и время.","Наблюдение Мореля входит в заявленный интервал.","Отдели противоречие от доказательства столкновения."],"p:ch07-alibi",["f:ch07-alibi-statement"]),
+          ["Сопоставь место и время.","Журнал отмечает Делорма в галерее в 21:47, Морель видел его рядом около 21:50.","Отдели противоречие от доказательства столкновения."],"p:ch07-alibi",["f:ch07-porter-log"]),
     guide("paper","niche","paper","Найди обрывки в нише.",
           ["Бумага лежит на выступе.","Посмотри справа внизу.","Коснись бумаги рядом с вазой."],"i:ch07-paper",["p:ch07-alibi"]),
     guide("note","niche","note","Собери записку Верне.",
@@ -121,11 +127,13 @@ VISUALS = {
             "ch07-corridor-gallery":(.73,.19,.24,.39),"ch07-corridor-hall":(.35,.08,.23,.20)}},
     "ch07-gallery": {"source_image":BASE+"gallery.webp","portrait":BASE+"gallery-portrait.webp",
         "portrait_rects":{"ch07-morel":(.04,.54,.28,.13),"ch07-alibi-statement":(.29,.64,.39,.10),
+            "ch07-porter-log":(.30,.34,.34,.14),
             "ch07-alibi":(.29,.64,.39,.10),"ch07-gallery-niche":(.75,.37,.24,.27),
             "ch07-gallery-corridor":(.02,.15,.20,.32)}},
 }
 
 CHAPTER = ChapterModule(slug="ch07", number=7, previous="ch06", locations="Вилла Верне",
+    upgrade_saved=upgrade_full_game,
     puzzle_handlers=HANDLERS, visuals=VISUALS, visited_navigation=False,
     hide_completed=frozenset({"ch07-paper","ch07-alibi-statement"}),
     transition_requires=("w:ch07-copies",),
@@ -133,7 +141,7 @@ CHAPTER = ChapterModule(slug="ch07", number=7, previous="ch06", locations="Ви�
     depart_message="Материалы готовы к сбору доказательств.",
     chapter=Chapter(id="ch07", story="Убийство на Ривьере", title="Последние минуты",
         description="Восстанови события вечера 18 сентября и передай инспектору проверенную хронологию.",
-        published=False, wait_seconds=86400, rewards=[20,10,10],
+        published=False, exploration_version=1, wait_seconds=86400, rewards=[20,10,10],
         scenes=SCENES, puzzles=PUZZLES, guides=GUIDES,
         items={"ch07-paper":{"name":"Обрывки записки","description":"Шесть частей бумаги из ниши возле галереи."}},
         notes={
@@ -142,7 +150,8 @@ CHAPTER = ChapterModule(slug="ch07", number=7, previous="ch06", locations="Ви�
             "ch07-clara":"Клара стояла за поворотом коридора. Около 22:05 услышала спор и шум падения. Столкновения не видела.",
             "ch07-morel":"Морель видел Делорма возле галереи около 21:50. Около 22:10 вызвал инспектора.",
             "ch07-statement":"Делорм утверждает, что непрерывно был у входа с 21:40 до 22:15.",
-            "ch07-conflict":"Наблюдение Мореля противоречит непрерывному пребыванию у входа. Столкновение пока не доказано.",
+            "ch07-porter-log":"Журнал швейцара отмечает Делорма в галерее в 21:47, у входа в 21:38 и 21:56.",
+            "ch07-conflict":"Журнал швейцара отмечает Делорма в галерее в 21:47. Независимое наблюдение Мореля около 21:50 помещает его возле галереи. Непрерывное пребывание у входа опровергнуто, столкновение не доказано.",
             "ch07-note":"«Делорму. Встретимся в нише у галереи перед картиной „Вечерняя бухта“. Артур Верне». Записка подтверждает намерение встретиться.",
             "ch07-transfer":"Инспектор принял хронологию и попросил подготовить оригиналы и заверенные копии. Подготовка займёт 24 часа."},
         waits=[StoryWait(id="ch07-copies", title="Подготовка заверенных копий", starts=["p:ch07-transfer"], seconds=86400)],

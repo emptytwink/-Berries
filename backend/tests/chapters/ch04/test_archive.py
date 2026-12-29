@@ -16,6 +16,13 @@ def test_painting_provenance():
     inventory = PUZZLES[0].config["public"]["documents"]
     assert "Л. Моро" in next(doc for doc in inventory if doc["id"] == "inventory")["lines"][0]["text"]
 
+def test_sale_receipt_is_disputed_and_distinct_from_port_records():
+    documents = {doc["id"]: doc for doc in PUZZLES[0].config["public"]["documents"]}
+    assert documents["receipt"]["date"] == "12 мая 1931"
+    assert "Верне" in documents["receipt"]["lines"][0]["text"]
+    assert "не подписывали" in documents["letter"]["lines"][0]["text"]
+    assert "Л-28-14" in documents["inventory"]["lines"][0]["text"]
+
 def act(st, kind, target="", **kwargs):
     return engine.act(None, CH, st, 1, True, Action(kind=kind, target=target, version=0, **kwargs))
 

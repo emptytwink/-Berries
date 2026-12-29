@@ -79,6 +79,7 @@ def reach_transfer(p):
     p.ok("interact","corridor-gallery")
     p.click("morel")
     p.click("alibi-statement")
+    p.click("porter-log")
     p.solve("alibi",["morel","conflict","limited"])
     p.ok("interact","gallery-niche")
     p.click("paper")

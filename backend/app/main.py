@@ -32,23 +32,33 @@ log.setLevel(logging.INFO)
 if not log.handlers:
     log.addHandler(logging.StreamHandler())
 
-def rate_allowed(ip):
+def rate_allowed(ip, token="", game=False):
     with writing() as db:
         if not str(engine.url).startswith("sqlite"):
             db.execute(text("SELECT pg_advisory_xact_lock(734192)"))
-        k=digest("api:"+ip)
+        session=db.get(LoginSession,digest(token)) if game and token else None
+        if session and session.expires>now():
+            # Scene actions and refreshes are frequent. Separate each signed-in
+            # player's game traffic from the shared IP and login limits.
+            k=digest("game:user:"+str(session.user_id))
+            limit=1200
+        else:
+            k=digest("api:"+ip)
+            limit=240
         row=db.get(Throttle,k)
         if not row:
             row=Throttle(key=k,count=0,reset=now()+timedelta(minutes=1)); db.add(row)
         if row.reset<=now():
             row.count=0; row.reset=now()+timedelta(minutes=1)
         row.count+=1
-        return row.count<=240
+        return row.count<=limit
 
 @app.middleware("http")
 async def headers(request, call_next):
     rid = uuid.uuid4().hex
-    if request.url.path.startswith("/api/") and not await run_in_threadpool(rate_allowed, request.client.host if request.client else "unknown"):
+    if request.url.path.startswith("/api/") and not await run_in_threadpool(
+        rate_allowed, request.client.host if request.client else "unknown",
+        request.cookies.get("lavzon_session",""), request.url.path.startswith("/api/v1/game/")):
         response=JSONResponse(status_code=429,content={"detail":"Слишком много запросов"})
     else:
         response = await call_next(request)

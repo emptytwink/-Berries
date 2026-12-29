@@ -11,7 +11,7 @@ const ui: ChapterUI = {
     text: 'Признание и собранные материалы переданы инспектору.' },
   results: { image: '/chapters/ch09/gallery.webp', alt: 'Галерея после встречи' },
   readingObjects: ['arrival','table','inventory','exhibit','receipt','letter','papers','claim',
-    'morel','note','clara','plan','renault','delorme','clara-card','alias','personal','copy',
+    'morel','entrylog','note','clara','plan','renault','delorme','clara-card','alias','personal','copy',
     'silence','question','admission','fall','record','history-source','painting-end','renault-end','clara-end'].map(id=>'ch09-'+id),
   readyGoal: 'Расследование завершено. Дополнительные задания доступны у стола.',
 }

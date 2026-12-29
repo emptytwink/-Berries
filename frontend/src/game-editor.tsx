@@ -1,19 +1,49 @@
 import { useEffect, useState } from 'react'
-import { api, put } from './api'
+import { api } from './api'
 import type { GameObject } from './game-types'
 
 type EditorObject = Omit<GameObject,'done'|'available'|'locked_hint'> & {locked_hint?:string;requires:string[];grants:string[];uses:string;puzzle:string;message:string;choices:unknown[]}
 type EditorScene = {id:string;title:string;image:string;requires:string[];objects:EditorObject[];search:Record<string,string>}
 type Draft = {id:string;story:string;title:string;description:string;published:boolean;wait_seconds:number;rewards:number[];scenes:EditorScene[];puzzles:unknown[];tasks:unknown[];items:unknown;notes:unknown;star_requirements:string[][];finish:string[]}
+type CatalogEntry = {slug:string;number:number;title:string;published:boolean;can_publish:boolean;valid:boolean;previous_ready:boolean;needs_review:boolean}
 
 export function GameEditor({onPreview}:{onPreview:(scene:string)=>void}) {
+  const [catalog,setCatalog]=useState<CatalogEntry[]>([]),[slug,setSlug]=useState('belmor'),[error,setError]=useState('')
+  const [dirty,setDirty]=useState(false)
+  const refresh=()=>api<CatalogEntry[]>('/admin/game/catalog').then(setCatalog).catch(e=>setError(e.message))
+  useEffect(()=>{void refresh()},[])
+  return <section className="game-editor">
+    <label>Глава<select value={slug} onChange={e=>{
+      if(dirty&&!window.confirm('Перейти к другой главе без сохранения изменений?'))return
+      setDirty(false);setSlug(e.target.value)
+    }}>
+      {catalog.map(c=><option key={c.slug} value={c.slug}>{c.number}. {c.title} · {c.published?'опубликована':'черновик'}</option>)}
+    </select></label>
+    {catalog.find(c=>c.slug===slug)&&<p role="status">{catalog.find(c=>c.slug===slug)!.needs_review?'Сверь сохранённый текст с новой версией главы перед публикацией.':
+      !catalog.find(c=>c.slug===slug)!.valid?'Нужна проверка структуры.':
+      !catalog.find(c=>c.slug===slug)!.previous_ready?'Для публикации сначала открой предыдущую главу.':'Структура проверена.'}</p>}
+    {error&&<p role="alert">{error}</p>}
+    <ChapterEditor key={slug} slug={slug} onDirty={setDirty} onSaved={()=>{setDirty(false);void refresh()}} onPreview={onPreview}/>
+  </section>
+}
+
+function ChapterEditor({slug,onDirty,onSaved,onPreview}:{slug:string;onDirty:(dirty:boolean)=>void;onSaved:()=>void;onPreview:(scene:string)=>void}) {
   const [draft,setDraft]=useState<Draft|null>(null),[sceneIndex,setSceneIndex]=useState(0),[objectIndex,setObjectIndex]=useState(0)
   const [error,setError]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false)
   const [json,setJson]=useState(''),[advanced,setAdvanced]=useState(false)
-  useEffect(()=>{api<Draft>('/admin/game/belmor').then(d=>{setDraft(d);setJson(JSON.stringify(d,null,2))}).catch(e=>setError(e.message))},[])
+  const [etag,setEtag]=useState('')
+  useEffect(()=>{
+    let active=true
+    fetch('/api/v1/admin/game/'+slug,{credentials:'same-origin'}).then(async response=>{
+      if(!response.ok)throw new Error('Не удалось загрузить историю')
+      const d=await response.json() as Draft
+      if(active){setEtag(response.headers.get('ETag')||'');setDraft(d);setJson(JSON.stringify(d,null,2))}
+    }).catch(e=>{if(active)setError(e.message)})
+    return()=>{active=false}
+  },[slug])
   if(!draft)return <p role={error?'alert':'status'}>{error||'Загружаем историю…'}</p>
   const scene=draft.scenes[sceneIndex],obj=scene?.objects[objectIndex]
-  function change(p:Partial<Draft>) {setDraft(d=>d?{...d,...p}:d);setStatus('')}
+  function change(p:Partial<Draft>) {setDraft(d=>d?{...d,...p}:d);setStatus('');onDirty(true)}
   function changeScene(p:Partial<EditorScene>) {
     change({scenes:draft!.scenes.map((s,i)=>i===sceneIndex?{...s,...p}:s)})
   }
@@ -40,9 +70,12 @@ export function GameEditor({onPreview}:{onPreview:(scene:string)=>void}) {
     setBusy(true);setError('');setStatus('')
     try {
       const value=advanced?JSON.parse(json) as Draft:draft!
-      await put('/admin/game/belmor',value)
+      const result=await api<{etag:string}>('/admin/game/'+slug,{method:'PUT',
+        headers:etag?{'If-Match':etag}:{},body:JSON.stringify(value)})
+      setEtag(result.etag)
       setDraft(value);setJson(JSON.stringify(value,null,2));setStatus('История сохранена')
-      if(preview)onPreview(value.scenes[sceneIndex].id)
+      onSaved()
+      if(preview){sessionStorage.setItem('game-chapter-test',slug);onPreview(value.scenes[sceneIndex].id)}
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   }
   return <section className="game-editor">
@@ -99,7 +132,7 @@ export function GameEditor({onPreview}:{onPreview:(scene:string)=>void}) {
       else {try {setDraft(JSON.parse(json));setSceneIndex(0);setObjectIndex(0)}catch(e){setError((e as Error).message);return}}
       setAdvanced(!advanced)
     }}>{advanced?'Вернуться к визуальному редактору':'Редактировать диалоги, задания и головоломки в JSON'}</button>
-    {advanced&&<textarea className="editor-json" value={json} onChange={e=>setJson(e.target.value)} spellCheck={false}/>}
+    {advanced&&<textarea className="editor-json" value={json} onChange={e=>{setJson(e.target.value);onDirty(true);setStatus('')}} spellCheck={false}/>}
     {error&&<p role="alert" className="error">{error}</p>}{status&&<p role="status">{status}</p>}
     <button className="primary" disabled={busy} onClick={()=>save()}>Сохранить историю</button>
   </section>

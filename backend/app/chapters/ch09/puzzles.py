@@ -2,6 +2,7 @@
 from pydantic import BaseModel
 from ...chapter_contract import PuzzleHandler
 from ...game_content import Puzzle
+from ...option_order import ordered_options
 
 
 class Option(BaseModel):
@@ -21,15 +22,20 @@ class BoardData(BaseModel):
     rows: list[Row]
     verified: dict[str, str] = {}
     cards: list[dict[str, str]] = []
+    responses: list[str] = []
 
 
 def project(p):
-    return BoardData.model_validate(p.config["public"])
+    data = BoardData.model_validate(p.config["public"])
+    data.responses = []
+    for row in data.rows:
+        row.options = ordered_options(row.options, f"{p.id}:{row.id}")
+    return data
 
 
 def validate(p):
     data = project(p)
-    if data.mode not in {"suspect", "motive", "alibi", "events", "board", "traces", "history"}:
+    if data.mode not in {"suspect", "motive", "alibi", "events", "board", "interview", "traces", "history"}:
         raise ValueError("Неизвестный режим доски")
     if (not p.hints or not isinstance(p.answer, list) or len(p.answer) != len(data.rows)
             or not data.rows or len({r.id for r in data.rows}) != len(data.rows)):
@@ -43,6 +49,15 @@ def validate(p):
 def verified(p, answer):
     if not isinstance(answer, list) or len(answer) != len(p.answer):
         return {}
+    if p.config["public"]["mode"] == "board" and answer != p.answer:
+        return {}
+    if p.config["public"]["mode"] == "interview":
+        result = {}
+        for row, value, expected in zip(project(p).rows, answer, p.answer):
+            if value != expected:
+                break
+            result[row.id] = value
+        return result
     return {row.id: value for row, value, expected in zip(project(p).rows, answer, p.answer)
             if isinstance(value, str) and value == expected}
 
@@ -51,7 +66,15 @@ def check(p, answer):
     return isinstance(answer, list) and answer == p.answer
 
 
-HANDLERS = {"ch09-board": PuzzleHandler(BoardData, project, validate, check, verified)}
+def reveal(p, confirmed):
+    if p.config["public"]["mode"] != "interview":
+        return {}
+    responses = p.config.get("responses", [])
+    return {"responses": [responses[i] for i, row in enumerate(project(p).rows)
+                          if row.id in confirmed and i < len(responses)]}
+
+
+HANDLERS = {"ch09-board": PuzzleHandler(BoardData, project, validate, check, verified, reveal)}
 
 
 def row(id, text, options, group=""):
@@ -99,15 +122,15 @@ PUZZLES = [
                    [("t1","21:40–22:15"),("t2","21:15–21:40"),("t3","22:15–22:40")],"Шкала"),
                row("claim","Место по заявлению",
                    [("entrance","У входа"),("gallery","Возле галереи"),("corridor","В коридоре")],"Шкала"),
-               row("sighting-time","Время наблюдения",
-                   [("s1","Около 21:50"),("s2","Около 21:30"),("s3","Около 22:25")],"Шкала"),
-               row("sighting","Место по наблюдению Мореля",
+               row("sighting-time","Время записи швейцара",
+                   [("s1","21:47"),("s2","21:30"),("s3","22:25")],"Шкала"),
+               row("sighting","Место по журналу швейцара",
                    [("gallery","Возле галереи"),("entrance","У входа"),("unknown","Место неизвестно")],"Шкала"),
                row("overlap","Что следует из совпадения времени?",
                    [("conflict","Места несовместимы с непрерывным пребыванием у входа"),
                     ("match","Наблюдение подтверждает заявление"),("proof","Это само по себе доказывает толчок")])],
            ["t1","entrance","s1","gallery","conflict"],["Отметь весь интервал заявления.",
-           "Наблюдение около 21:50 попадает внутрь интервала.",
+           "Запись 21:47 попадает внутрь интервала. Морель независимо видел Делорма возле галереи около 21:50.",
            "Сравни вход и галерею. Пересмотр алиби ещё не устанавливает причину падения."]),
     puzzle("events","Что произошло в галерее","Отдели подтверждённые сведения от предположений.",
            "events",[
@@ -132,7 +155,7 @@ PUZZLES = [
                    ("papers","Документы Делорма связывают его с передачей без согласия семьи"),
                    ("signature","Одна подпись доказывает убийство"),("article","Статья объясняет передачу")],"Мотив"),
                row("o-doc","Свидетельство о месте",[
-                   ("morel","Наблюдение Мореля около 21:50"),("clara","Личная встреча Клары"),
+                   ("morel","Журнал швейцара · 21:47 и наблюдение Мореля около 21:50"),("clara","Личная встреча Клары"),
                    ("alias","Псевдоним Рено")],"Возможность"),
                row("o-link","Связь со временем",[
                    ("claim","Заявление о входе с 21:40 до 22:15 противоречит наблюдению"),
@@ -165,8 +188,8 @@ PUZZLES = [
 
 EVENTS = [("train","Поезд в Бельмор"),("invite","Получение приглашения"),
           ("villa","Прибытие на виллу"),("found","Обнаружение Верне"),
-          ("inventory","Проверка архивной описи"),("receipt","Проверка портовой квитанции"),
-          ("painting","Сопоставление картины"),("alibi","Проверка алиби")]
+          ("inventory","Проверка архивной описи"),("receipt","Проверка портовых документов"),
+          ("painting","Сопоставление картины"),("alibi","Повторная сверка алиби")]
 PUZZLES[-1].config["public"]["rows"] = [
     row(str(i),f"Событие {i+1}",EVENTS,"Хронология") for i in range(len(EVENTS))]
 PUZZLES[-1].answer = [k for k, _ in EVENTS]
@@ -177,3 +200,28 @@ PUZZLES[0].config["public"]["cards"] = [
          testimony="Его записи касаются будущей статьи."),
     dict(name="Клара", role="Актриса", actions="Была на личной встрече",
          testimony="Слышала спор из коридора, самого падения не видела.")]
+
+PUZZLES.append(puzzle("interview","Предъявление доказательств",
+    "Выслушай Делорма и предъяви источник, который проверяет каждое его заявление.",
+    "interview", [
+        row("place","Делорм · «В галерею я не заходил».", [
+            ("log","Журнал швейцара · в галерее в 21:47"),
+            ("garden","Запись садовника · музыка в салоне"),
+            ("claim","Заявление Делорма · интервал у входа")]),
+        row("sale","Делорм · «Я действовал с согласия семьи».", [
+            ("letter","Письмо семьи Леклер · согласия не давали"),
+            ("exhibit","Каталог выставки · временное пользование"),
+            ("alias","Письмо редакции · имя Равель")]),
+        row("papers","Делорм · «Бумаг я не менял».", [
+            ("papers","Документы Делорма · спорное согласие в приложении"),
+            ("note","Записка Верне · просьба о встрече"),
+            ("plan","План коридора · положение двери")]),
+    ], ["log","letter","papers"], [
+        "Проверь подписанную запись внутри заявленного интервала.",
+        "Согласие семьи подтверждает только её собственное письмо.",
+        "Сопоставь приложение к бумагам с письмом семьи. Что именно остаётся объяснить?"]))
+PUZZLES[-1].config["responses"] = [
+    "Делорм отводит взгляд. Запись швейцара опровергает его непрерывное алиби.",
+    "Делорм просит показать приложение к квитанции.",
+    "Делорм замолкает. Инспектор просит объяснить, что случилось в галерее.",
+]

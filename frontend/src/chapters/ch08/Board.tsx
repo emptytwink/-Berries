@@ -63,7 +63,7 @@ export default function Board({ puzzle, busy, onSolve, onEdit }: ChapterPuzzlePr
         <span>{data.mode === 'folder' ? categories[i]+' · ' : ''}{slot.label}</span>
         {data.mode === 'alias' ? <span className="ch08-grid-options">
           {slot.options.map(o => <label className="ch08-grid-option" key={o.id}>
-            <input type="radio" aria-label={slot.label+' · '+o.label} name={puzzle.id+'-'+i} checked={selected[i]===o.id}
+            <input type="radio" value={o.id} aria-label={slot.label+' · '+o.label} name={puzzle.id+'-'+i} checked={selected[i]===o.id}
               onChange={() => change(i,o.id)}/>{o.label}
           </label>)}
         </span> : <select aria-label={slot.label} value={selected[i]} aria-invalid={attempted && !selected[i]}

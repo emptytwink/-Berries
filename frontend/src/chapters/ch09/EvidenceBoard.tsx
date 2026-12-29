@@ -4,7 +4,7 @@ import type { ChapterPuzzleProps } from '../../chapter-ui'
 type Option = { id: string; text: string }
 type Row = { id: string; text: string; group: string; options: Option[] }
 type Data = { mode: string; rows: Row[]; verified: Record<string,string>;
-  cards: { name: string; role: string; actions: string; testimony: string }[] }
+  cards: { name: string; role: string; actions: string; testimony: string }[]; responses: string[] }
 
 const questions: Record<string,string> = {
   suspect: 'Инспектор спрашивает, как выбранное объяснение связано с передачей картины и заявлением о месте.',
@@ -16,7 +16,44 @@ const questions: Record<string,string> = {
   history: 'Какое событие произошло раньше следующего?',
 }
 
-export function EvidenceBoard({ puzzle, busy, onSolve, onEdit }: ChapterPuzzleProps) {
+function Interview({ puzzle, busy, onSolve, onEdit }: ChapterPuzzleProps) {
+  const data = puzzle.data as unknown as Data
+  const verified = data.verified || {}
+  const index = data.rows.findIndex(row => !verified[row.id])
+  const [choice, setChoice] = useState('')
+  const [submittedStep, setSubmittedStep] = useState<number|null>(null)
+  const current = data.rows[index]
+  return <section className="ch09-interview" aria-label="Допрос с предъявлением доказательств">
+    <p>{puzzle.prompt}</p>
+    <ol className="ch09-interview-history">
+      {data.rows.slice(0, Math.max(0,index)).map((row,i)=><li key={row.id}>
+        <strong>{row.text}</strong><p>{row.options.find(o=>o.id===verified[row.id])?.text}</p>
+        <small>{data.responses[i]}</small>
+      </li>)}
+    </ol>
+    {current && <fieldset disabled={busy}>
+      <legend>Шаг {index+1} из {data.rows.length}</legend>
+      <h3>{current.text}</h3>
+      <p>Выбери доказательство для предъявления.</p>
+      <div className="ch09-interview-options">{current.options.map(option=><label key={option.id}>
+        <input type="radio" value={option.id} name={puzzle.id+'-'+current.id} checked={choice===option.id}
+          onChange={()=>{setChoice(option.id);setSubmittedStep(null);onEdit()}}/>{option.text}
+      </label>)}</div>
+      {submittedStep===index&&!busy&&<p role="status">Делорм просит уточнить. Проверь, какое свидетельство опровергает его слова.</p>}
+      <button type="button" className="game-action" disabled={!choice||busy} onClick={()=>{
+        const answer=data.rows.map((row,i)=>verified[row.id] || (i===index?choice:''))
+        setSubmittedStep(index);setChoice('');onSolve(answer)
+      }}>Предъявить доказательство</button>
+    </fieldset>}
+  </section>
+}
+
+export function EvidenceBoard(props: ChapterPuzzleProps) {
+  if ((props.puzzle.data as unknown as Data).mode === 'interview') return <Interview {...props}/>
+  return <Connections {...props}/>
+}
+
+function Connections({ puzzle, busy, onSolve, onEdit }: ChapterPuzzleProps) {
   const data = puzzle.data as unknown as Data
   const [values,setValues] = useState<Record<string,string>>({})
   const [selected,setSelected] = useState<{row:string;id:string}|null>(null)
@@ -30,7 +67,7 @@ export function EvidenceBoard({ puzzle, busy, onSolve, onEdit }: ChapterPuzzlePr
       ? 'Инспектор спрашивает, что связывает личную встречу с оформлением передачи.'
       : 'Инспектор спрашивает, какое противоречие связывает выбранного участника с документами и местом.'
   const interval = ({t1:[29.41,70.59],t2:[0,29.41],t3:[70.59,100]} as Record<string,number[]>)[value('claim-time')]
-  const sight = ({s1:41.18,s2:17.65,s3:82.35} as Record<string,number>)[value('sighting-time')]
+  const sight = ({s1:37.65,s2:17.65,s3:82.35} as Record<string,number>)[value('sighting-time')]
 
   function choose(row:string, id:string) {
     if (verified[row] || busy) return
@@ -90,7 +127,7 @@ export function EvidenceBoard({ puzzle, busy, onSolve, onEdit }: ChapterPuzzlePr
         </tr></thead>
         <tbody>{data.rows.map(row=><tr key={row.id}><th scope="row">{row.text}</th>
           {data.rows[0].options.map(o=><td key={o.id}><label>
-            <input type="radio" name={puzzle.id+'-'+row.id} aria-label={row.text+' · '+o.text}
+            <input type="radio" value={o.id} name={puzzle.id+'-'+row.id} aria-label={row.text+' · '+o.text}
               checked={value(row.id)===o.id} disabled={busy||!!verified[row.id]}
               onChange={()=>choose(row.id,o.id)}/>
           </label></td>)}
