@@ -1,0 +1,150 @@
+.chapter-ch08 .ch08-board {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: #38291e;
+  font: 15px/1.45 system-ui, sans-serif;
+}
+.chapter-ch08 .ch08-board p, .chapter-ch08 .ch08-board h3,
+.chapter-ch08 .ch08-board h4, .chapter-ch08 .ch08-board dl { margin: 0; }
+.chapter-ch08 .ch08-board h3, .chapter-ch08 .ch08-document h4 {
+  font-family: Georgia, serif;
+  color: #4a3020;
+}
+.chapter-ch08 .ch08-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 7px;
+}
+.chapter-ch08 .ch08-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px;
+  text-align: left;
+  border: 1px solid #aa8b60;
+  border-radius: 4px;
+  background: #f5e8d0;
+  color: #38291e;
+  font: 600 14px/1.3 Georgia, serif;
+  cursor: pointer;
+}
+.chapter-ch08 .ch08-card[aria-pressed=true] {
+  background: #dfc79e;
+  border-color: #78552e;
+  box-shadow: inset 0 0 0 1px #78552e;
+}
+.chapter-ch08 .ch08-card-number {
+  flex: 0 0 auto;
+  font: 600 12px system-ui, sans-serif;
+  color: #725332;
+}
+.chapter-ch08 .ch08-document {
+  display: grid;
+  gap: 9px;
+  background: #ead9b9;
+  border: 1px solid #af9164;
+  border-left: 4px solid #976c38;
+  padding: 13px;
+  font: 16px/1.45 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+.chapter-ch08 .ch08-document-head { display: flex; align-items: center; gap: 10px; }
+.chapter-ch08 .ch08-document-head small { font: 12px/1.4 system-ui, sans-serif; color: #634b32; }
+.chapter-ch08 .ch08-seal {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border: 3px double #815335;
+  border-radius: 50%;
+  color: #815335;
+  font: bold 17px Georgia, serif;
+}
+.chapter-ch08 .ch08-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font: 13px/1.4 system-ui, sans-serif; }
+.chapter-ch08 .ch08-meta div { display: flex; gap: 5px; }
+.chapter-ch08 .ch08-meta dt { font-weight: 700; }
+.chapter-ch08 .ch08-meta dd { margin: 0; }
+.chapter-ch08 .ch08-slots { display: grid; gap: 9px; }
+.chapter-ch08 .ch08-slot {
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid #c2a87f;
+  border-radius: 4px;
+  font-weight: 600;
+}
+.chapter-ch08 .ch08-slot select {
+  min-height: 44px;
+  width: 100%;
+  min-width: 0;
+  color: #38291e;
+  background: #fff6e5;
+  border: 1px solid #a68a62;
+  border-radius: 3px;
+  padding: 6px;
+  font: 400 15px system-ui, sans-serif;
+}
+.chapter-ch08 .ch08-missing { border: 2px solid #9a4933; background: #f1d8c4; }
+.chapter-ch08 .ch08-missing small { color: #813b2c; font-weight: 500; }
+.chapter-ch08 .ch08-route {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.chapter-ch08 .ch08-route li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-bottom: 2px solid #9b7745;
+  background: #ead9b9;
+  font: 600 14px Georgia, serif;
+}
+.chapter-ch08 .ch08-route span { font: 600 12px system-ui, sans-serif; color: #725332; }
+.chapter-ch08 .ch08-board :focus-visible { outline: 2px solid #70481e; outline-offset: 2px; }
+@media (min-width: 700px) {
+  .chapter-ch08 .ch08-folder .ch08-slots,
+  .chapter-ch08 .ch08-alias .ch08-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chapter-ch08 .ch08-board * { animation: none; transition: none; }
+}
+
+
+.chapter-ch08 .ch08-timeline, .chapter-ch08 .ch08-corridor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.chapter-ch08 .ch08-timeline button, .chapter-ch08 .ch08-corridor span {
+  flex: 1 1 110px;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid #aa8b60;
+  background: #ead9b9;
+  color: #38291e;
+  text-align: left;
+}
+.chapter-ch08 .ch08-timeline button { display: grid; gap: 2px; border-radius: 4px; cursor: pointer; }
+.chapter-ch08 .ch08-timeline button[aria-pressed=true] { border-color: #78552e; box-shadow: inset 0 0 0 1px #78552e; }
+.chapter-ch08 .ch08-corridor span { display: grid; place-items: center; font: 600 14px Georgia, serif; }
+.chapter-ch08 .ch08-grid-options { display: grid; gap: 4px; }
+.chapter-ch08 .ch08-grid-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 8px;
+  background: #f5e8d0;
+  border: 1px solid #c2a87f;
+  border-radius: 3px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.chapter-ch08 .ch08-grid-option input { width: 18px; height: 18px; accent-color: #78552e; }
