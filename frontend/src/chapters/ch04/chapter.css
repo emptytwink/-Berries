@@ -111,9 +111,11 @@
 
 
 .chapter-ch04 .archive-work .archive-mobile-switch { display: none; }
+.chapter-ch04 .archive-mobile-source { display:none; }
 .chapter-ch04 .archive-paper th, .chapter-ch04 .archive-paper td { font-size: .88em; overflow-wrap: anywhere; }
 @media (max-width: 699px) {
   .chapter-ch04 .archive-work .archive-mobile-switch { display: block; }
+  .chapter-ch04 .archive-mobile-source { display:block; margin:0; color:#e7c994; font:600 14px system-ui; }
   .chapter-ch04 .archive-papers-pair:not(.archive-show-second) > :nth-child(2),
   .chapter-ch04 .archive-papers-pair.archive-show-second > :first-child { display: none; }
 }

@@ -63,6 +63,9 @@ export function DocumentDesk({ documents, selected, onSelect, selectable }: {
     {second && <button type="button" className="archive-mobile-switch" onClick={() => setShowSecond(!showSecond)}>
       {showSecond ? 'Показать первый источник' : 'Показать второй источник'}
     </button>}
+    {second && <p className="archive-mobile-source" aria-live="polite">
+      {showSecond ? second.title : doc.title}
+    </p>}
     <div className={'archive-papers' + (second ? ' archive-papers-pair' : '') + (showSecond ? ' archive-show-second' : '')}>
       <Paper doc={doc} selected={selected} onSelect={onSelect} selectable={selectable}/>
       {second && <Paper doc={second} selected={selected} onSelect={onSelect} selectable={selectable}/>}

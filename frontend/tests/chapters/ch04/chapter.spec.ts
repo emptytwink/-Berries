@@ -63,7 +63,7 @@ for (const device of ['iphone', 'ipad'] as const) test('архивное рас�
     const obj = (id: string) => object(page, id, true)
     const dialog = page.getByRole('dialog')
     await shot(page, device, '01-entrance')
-    for (const [width, height] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194],
+    for (const [width, height] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194],[820,1180],[1024,1366],[1180,820],[1366,1024],
       [568,320],[667,375],[844,390],[932,430],[1024,768],[1194,834]]) {
       await page.setViewportSize({ width, height })
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
@@ -80,7 +80,7 @@ for (const device of ['iphone', 'ipad'] as const) test('архивное рас�
     await obj('ch04-room-table')
     await shot(page, device, '03-table')
     await obj('ch04-read')
-    for (const [width, height] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194],
+    for (const [width, height] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194],[820,1180],[1024,1366],[1180,820],[1366,1024],
       [568,320],[667,375],[844,390],[932,430],[1024,768],[1194,834]]) {
       await page.setViewportSize({ width, height })
       await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
@@ -148,9 +148,9 @@ for (const device of ['iphone', 'ipad'] as const) test('архивное рас�
     if (phone) await button(page, 'Показать второй источник')
     await shot(page, device, '08-comparison')
     for (const [title, text] of [
-      ['Опись','№ 42 · «Вечерняя бухта» · собственник — семья Леклер'],
+      ['Опись','№ 42 · «Вечерняя бухта», Л. Моро · собственник — семья Леклер'],
       ['Запись выставки','«Вечерняя бухта» · передана на временную выставку. Возврат после закрытия.'],
-      ['Квитанция','Семья Леклер продала «Вечернюю бухту» Верне.'],
+      ['Квитанция','Квитанция о продаже: семья Леклер продала «Вечернюю бухту» Верне.'],
       ['Письмо семьи','Мы не давали согласия на продажу и не подписывали квитанцию.'],
     ]) {
       await button(page, title)

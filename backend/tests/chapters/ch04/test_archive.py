@@ -8,6 +8,14 @@ from app.chapters.ch04.module import CHAPTER, PUZZLES
 
 CH = CHAPTER.chapter
 
+def test_painting_provenance():
+    cards = PUZZLES[3].config["public"]["cards"]
+    bay = next(card for card in cards if card["id"] == "bay")
+    assert (bay["title"], bay["artist"], bay["year"], bay["file"]) == (
+        "Вечерняя бухта", "Л. Моро", "1930", "МА-1930-17")
+    inventory = PUZZLES[0].config["public"]["documents"]
+    assert "Л. Моро" in next(doc for doc in inventory if doc["id"] == "inventory")["lines"][0]["text"]
+
 def act(st, kind, target="", **kwargs):
     return engine.act(None, CH, st, 1, True, Action(kind=kind, target=target, version=0, **kwargs))
 
