@@ -83,6 +83,13 @@ def test_main_route_timer_and_optional_rewards(seed,monkeypatch):
     assert c.get("/api/v1/me").json()["balance"]==160
     assert c.get("/api/v1/game/villa").json()["stars"]==[0,1,2]
     assert c.get("/api/v1/me").json()["balance"]==160
+    # Local playtesting can remove an already running villa wait without changing progress.
+    monkeypatch.setenv("VILLA_WAIT_SECONDS","0")
+    immediate=Villa(c).game
+    assert immediate["ready"] and immediate["ends_at"]<=immediate["server_now"]
+    assert immediate["stars"]==[0,1,2]
+    assert c.get("/api/v1/me").json()["balance"]==160
+    monkeypatch.delenv("VILLA_WAIT_SECONDS")
     from app import game_engine
     monkeypatch.setattr(game_engine,"time",SimpleNamespace(time=lambda:end+1))
     restored=Villa(c)

@@ -1,4 +1,5 @@
 """Server-authoritative game actions, content validation and public projection."""
+import os
 import time
 from copy import deepcopy
 from .game_content import Chapter, CHAPTERS, BELMOR_DRAFT_MAP, SCENE_VISUALS, upgrade_exploration
@@ -128,7 +129,12 @@ def content(db,slug="belmor"):
     base=CHAPTERS.get(slug)
     if not base: fail("История не найдена",404)
     row=db.get(GameContent,base.id)
-    return upgrade_exploration(Chapter.model_validate(row.content)) if row else base
+    chapter=upgrade_exploration(Chapter.model_validate(row.content)) if row else base
+    if slug=="villa" and "VILLA_WAIT_SECONDS" in os.environ:
+        seconds=int(os.environ["VILLA_WAIT_SECONDS"])
+        if not 0<=seconds<=604800: raise ValueError("VILLA_WAIT_SECONDS вне допустимого диапазона")
+        chapter=chapter.model_copy(update={"wait_seconds":seconds})
+    return chapter
 
 def initial(ch):
     return {"scene":ch.scenes[0].id,"tokens":[],"notes":[],"active":None,"hints":{},"stars":[],

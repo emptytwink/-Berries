@@ -10,6 +10,8 @@ services:
       UPLOAD_DIR: /data/uploads
       ALLOWED_HOSTS: backend,localhost,127.0.0.1
       PUBLIC_ORIGIN: http://127.0.0.1:8010
+      # Local playtesting can skip the villa wait. Set to 72000 to restore it.
+      VILLA_WAIT_SECONDS: "${VILLA_WAIT_SECONDS:-0}"
     volumes:
       - ./.docker-local/data:/data
     healthcheck:
