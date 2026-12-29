@@ -138,3 +138,22 @@
 @media (prefers-reduced-motion: reduce) {
   .chapter-ch06 .ch06-puzzle * { animation: none; transition: none; }
 }
+
+.chapter-ch06 .ch06-image-window { max-width:100%; overflow:auto; border:3px solid #76502c; background:#302219; }
+.chapter-ch06 .ch06-image-surface { position:relative; }
+.chapter-ch06 .ch06-image-window img { display:block; width:100%; height:auto; cursor:crosshair; }
+.chapter-ch06 .ch06-selected-point { position:absolute; transform:translate(-50%,-50%); pointer-events:none;
+  width:28px; height:28px; display:grid; place-items:center; color:#fff1c9; background:#49321ddd;
+  border:2px solid #ffe1a3; border-radius:50%; font:700 20px system-ui; }
+.chapter-ch06 .ch06-coordinate-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; margin-top:8px; }
+.chapter-ch06 .ch06-coordinate-grid button { min-height:44px; padding:4px; background:#f7ecd7; color:#39291e; border:1px solid #a68a62; border-radius:4px; }
+.chapter-ch06 .ch06-board { background:repeating-linear-gradient(35deg,#a18a69,#b69e7b 6px,#99815e 8px); }
+.chapter-ch06 .ch06-board button { color:#39291e; font:600 12px Georgia,serif; overflow:hidden; }
+.chapter-ch06 .ch06-board button:disabled { opacity:1; }
+.chapter-ch06 .ch06-tray button { display:grid; place-items:center; gap:4px; overflow:hidden; }
+.chapter-ch06 .ch06-piece { width:80%; height:70px; pointer-events:none; }
+.chapter-ch06 .ch06-board .ch06-piece { width:100%; height:100%; }
+.chapter-ch06 .ch06-drag-ghost .ch06-piece { width:100%; }
+.chapter-ch06 .ch06-option { flex-direction:row; justify-content:flex-start; text-align:left; font:500 15px/1.4 system-ui,sans-serif; }
+.chapter-ch06 .ch06-option input { margin:0; padding:0; }
+.chapter-ch06 .ch06-tray button { color:#fff0d3; }

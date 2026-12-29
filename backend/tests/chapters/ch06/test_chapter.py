@@ -13,12 +13,31 @@ def test_contract_and_private_answers():
     assert (CHAPTER.slug, CHAPTER.previous, ch.id, ch.published) == ("ch06", "ch05", "ch06", False)
     assert ch.wait_seconds == 0 and ch.waits[0].seconds == 86400
     for puzzle in ch.puzzles:
-        assert correct(puzzle, puzzle.answer, CHAPTER)
+        if puzzle.kind == "ch06-compare" and puzzle.config["public"]["feature"] != "painting":
+            pts = {"lighthouse": ["a:0,1","b:2,1"], "shore":["a:1,1","b:1,1"], "boat":["a:2,1","b:0,1"]}
+            answer = [puzzle.answer[0], *pts[puzzle.config["public"]["feature"]], *puzzle.answer[1:]]
+            assert correct(puzzle, answer, CHAPTER)
+        else:
+            assert correct(puzzle, puzzle.answer, CHAPTER)
         assert not correct(puzzle, "wrong", CHAPTER)
         if isinstance(puzzle.answer, list):
             assert not correct(puzzle, puzzle.answer[:-1], CHAPTER)
     assert "p:ch06-frame" not in ch.finish
     assert "p:ch06-receipt" not in ch.finish
+
+
+def test_comparison_and_frame_reject_false_evidence():
+    puzzles = {p.id: p for p in CHAPTER.chapter.puzzles}
+    light = puzzles["ch06-lighthouse"]
+    answer = ["a","a:0,1","b:2,1","На левом мысе","На правом мысе"]
+    assert correct(light, answer, CHAPTER)
+    for index in range(len(answer)):
+        wrong=answer.copy()
+        wrong[index]="b:1,2" if index in (1,2) else "wrong"
+        assert not correct(light, wrong, CHAPTER)
+    frame=puzzles["ch06-frame"]
+    assert correct(frame, ["tl:tl:0","tr:tr:0","bl:bl:0","br:br:0"], CHAPTER)
+    assert not correct(frame, ["tl:tl:90","tr:tr:0","bl:bl:0","br:br:0"], CHAPTER)
 
 
 @pytest.fixture
@@ -75,11 +94,11 @@ def reach_request(p):
     p.click("lighthouse-object")
     assert "answer" not in p.game["active"]["puzzle"]
     assert p.action("solve", "lighthouse-object", answer=["b","На левом мысе","На правом мысе"]).status_code == 400
-    p.ok("solve", "lighthouse-object", answer=["a","На левом мысе","На правом мысе"])
+    p.ok("solve", "lighthouse-object", answer=["a","a:0,1","b:2,1","На левом мысе","На правом мысе"])
     p.click("shore-object")
     assert p.action("solve", "shore-object", answer=["a","Прямой берег","Плавная дуга"]).status_code == 400
-    p.ok("solve", "shore-object", answer=["a","Плавная дуга","Прямой берег"])
-    p.solve("boat-object", ["a","Справа","Слева"])
+    p.ok("solve", "shore-object", answer=["a","a:1,1","b:1,1","Плавная дуга","Прямой берег"])
+    p.solve("boat-object", ["a","a:2,1","b:0,1","Справа","Слева"])
     p.solve("painting-object", ["a"])
     p.ok("interact", "painting-back")
     assert p.action("interact", "mark-object").status_code == 403
@@ -132,7 +151,7 @@ def test_optional_frame_and_receipt_award_once(player, monkeypatch):
     p.restore()
     p.ok("interact", "gallery-photo")
     p.click("photo")
-    p.solve("frame-object", ["tl","tr","bl","br"])
+    p.solve("frame-object", ["tl:tl:0","tr:tr:0","bl:bl:0","br:br:0"])
     p.click("old-mark")
     p.solve("proof-object", ["details","modern","old","inventory","same"])
     assert p.game["stars"] == [0,1,2] and p.balance() == 140

@@ -60,18 +60,31 @@ async function shot(page: Page, name: string) {
 async function closeReply(page: Page) {
   await page.getByRole('dialog').getByRole('button',{name:'Продолжить',exact:true}).click()
 }
-async function observe(d: ReturnType<Page['getByRole']>, a: string, b: string) {
-  await d.getByRole('button',{name:'Прочитать описание детали'}).click()
-  await d.getByRole('radio',{name:a,exact:true}).check()
-  await d.getByRole('button',{name:'Полотно B'}).click()
-  await d.getByRole('button',{name:'Прочитать описание детали'}).click()
-  await d.getByRole('radio',{name:b,exact:true}).check()
+async function artLabel(d:ReturnType<Page['getByRole']>, canonical:'a'|'b') {
+  const a=await d.getByRole('button',{name:'Полотно A',exact:true}).getAttribute('aria-pressed')
+  const src=await d.locator('.ch06-image-window img').getAttribute('src')
+  const active=src?.includes('bay-a')?'a':'b'
+  const label=a==='true'?'A':'B'
+  return active===canonical?label:(label==='A'?'B':'A')
+}
+async function observe(d:ReturnType<Page['getByRole']>, feature:string, a:string,b:string) {
+  const points:Record<string,string[]>={lighthouse:['средняя левая','средняя правая'],
+    shore:['центр','центр'],boat:['средняя правая','средняя левая']}
+  for(const [i,art] of (['a','b'] as const).entries()){
+    const label=await artLabel(d,art)
+    await d.getByRole('button',{name:'Полотно '+label,exact:true}).click()
+    if(!await d.locator('.ch06-puzzle details').evaluate(el=>(el as HTMLDetailsElement).open))
+      await d.getByText('Выбрать область с клавиатуры').click()
+    await d.getByRole('button',{name:points[feature][i],exact:true}).click()
+    await d.getByRole('radio',{name:i?b:a,exact:true}).check()
+  }
 }
 async function compare(page: Page, id: string, a: string, b: string, title: string) {
   await object(page,id)
   const d=await dialog(page,title)
-  await observe(d,a,b)
-  await d.getByRole('radio',{name:'Полотно A',exact:true}).check()
+  await observe(d,id.replace('-object',''),a,b)
+  const correct=await artLabel(d,'a')
+  await d.getByRole('radio',{name:'Полотно '+correct,exact:true}).check()
   await d.getByRole('button',{name:'Проверить отметку'}).click()
   await expect(d).toHaveCount(0)
 }
@@ -90,13 +103,13 @@ test('полная глава, ошибки, ожидание и дополни�
   await shot(page,'painting')
   await object(page,'lighthouse-object')
   let d=await dialog(page,'Маяк на мысе')
-  await observe(d,'На левом мысе','На правом мысе')
-  await d.getByRole('button',{name:'Увеличить деталь'}).click()
-  await d.getByRole('radio',{name:'Полотно B',exact:true}).check()
+  await observe(d,'lighthouse','На левом мысе','На правом мысе')
+  const correct=await artLabel(d,'a')
+  await d.getByRole('radio',{name:'Полотно '+(correct==='A'?'B':'A'),exact:true}).check()
   await d.getByRole('button',{name:'Проверить отметку'}).click()
-  await expect(d.getByRole('alert')).toContainText('Проверь маяк')
-  await d.getByRole('radio',{name:'Полотно A',exact:true}).check()
-  await d.getByRole('button',{name:'Полотно A'}).click()
+  await expect(d.getByRole('alert')).toBeVisible()
+  await d.getByRole('radio',{name:'Полотно '+correct,exact:true}).check()
+  await d.evaluate(el=>{el.scrollTop=0})
   await shot(page,'comparison')
   await d.getByRole('button',{name:'Проверить отметку'}).click()
   await expect(d).toHaveCount(0)
@@ -104,8 +117,9 @@ test('полная глава, ошибки, ожидание и дополни�
   await compare(page,'boat-object','Справа','Слева','Парусник в бухте')
   await object(page,'painting-object')
   d=await dialog(page,'Выбор полотна')
-  await d.getByRole('button',{name:'Полотно B'}).click()
-  await d.getByRole('radio',{name:'Полотно A',exact:true}).check()
+  await d.getByRole('button',{name:'Полотно B',exact:true}).click()
+  const other=await artLabel(d,'a')
+  await d.getByRole('radio',{name:'Полотно '+other,exact:true}).check()
   await d.getByRole('button',{name:'Проверить отметку'}).click()
   await expect(d).toHaveCount(0)
   await object(page,'painting-back')
@@ -145,23 +159,14 @@ test('полная глава, ошибки, ожидание и дополни�
   await object(page,'frame-object')
   d=await dialog(page,'Собрать старую раму')
   await shot(page,'frame')
-  const piece=d.getByRole('button',{name:'Фрагмент: верхний левый'})
-  const wrong=d.getByRole('button',{name:'Место: нижний правый'})
-  const from=(await piece.boundingBox())!, to=(await wrong.boundingBox())!
-  await page.mouse.move(from.x+from.width/2,from.y+from.height/2)
-  await page.mouse.down()
-  await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:8})
-  await page.mouse.up()
-  await expect(d.getByRole('status')).toContainText('Края не сходятся')
-  await piece.dispatchEvent('pointercancel',{pointerId:1})
-  for (const [piece,slot] of [['верхний левый','верхний левый'],['верхний правый','верхний правый'],
-    ['нижний левый','нижний левый'],['нижний правый','нижний правый']]) {
-    await d.getByRole('button',{name:'Фрагмент: '+piece}).click()
+  for(const [id,slot,turns] of [[2,'верхнее левое',3],[4,'верхнее правое',2],[3,'нижнее левое',1],[1,'нижнее правое',3]] as const){
+    await d.getByRole('button',{name:'Фрагмент '+id,exact:true}).click()
+    for(let j=0;j<turns;j++)await d.getByRole('button',{name:'Повернуть на 90°'}).click()
     await d.getByRole('button',{name:'Место: '+slot}).click()
   }
   await d.getByRole('button',{name:'Отменить ход'}).click()
-  await d.getByRole('button',{name:'Фрагмент: нижний правый'}).click()
-  await d.getByRole('button',{name:'Место: нижний правый'}).click()
+  await d.getByRole('button',{name:'Фрагмент 1',exact:true}).click()
+  await d.getByRole('button',{name:'Место: нижнее правое'}).click()
   await d.getByRole('button',{name:'Проверить раму'}).click()
   await expect(d).toHaveCount(0)
   await object(page,'old-mark')
@@ -182,7 +187,7 @@ test('полная глава, ошибки, ожидание и дополни�
 
 test('касания и поворот на размерах iPhone и iPad', async ({browser,request}) => {
   test.setTimeout(180000)
-  for(const [w,h] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194]]) {
+  for(const [w,h] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[834,1194],[820,1180],[1024,1366]]) {
     const context=await browser.newContext({...devices[w<700?'iPhone 13':'iPad Pro 11'],
       viewport:{width:w,height:h},deviceScaleFactor:1,baseURL:process.env.E2E_URL})
     try {
@@ -205,14 +210,37 @@ test('касания и поворот на размерах iPhone и iPad', as
         await object(page,'gallery-paint',true)
         await object(page,'lighthouse-object',true)
         const d=await dialog(page,'Маяк на мысе')
-        const view=d.locator('.ch06-view')
+        const view=d.locator('.ch06-image-window img')
         await view.scrollIntoViewIfNeeded()
         const box=(await view.boundingBox())!
         await page.touchscreen.tap(box.x+box.width*.18,box.y+box.height*.30)
-        await expect(d.getByRole('status')).toContainText('Деталь отмечена')
-        await view.dispatchEvent('pointercancel',{pointerId:2})
-        await d.getByRole('button',{name:'Увеличить деталь'}).tap()
+        await expect(d.getByRole('status')).toContainText('Область отмечена')
+        await d.getByRole('button',{name:'Увеличить изображение'}).tap()
+        await d.evaluate(el=>{el.scrollTop=0})
+        await shot(page,'comparison-390')
       }
     } finally { await context.close() }
+  }
+})
+
+test('оба порядка полотен сохраняют проверку', async ({browser,request}) => {
+  for(const [random,expected] of [[0,'bay-b'],[0.99,'bay-a']] as const){
+    const context=await browser.newContext({baseURL:process.env.E2E_URL})
+    try {
+      const page=await context.newPage()
+      await page.addInitScript(value=>{Math.random=()=>value},random)
+      await openChapter(page,request)
+      await object(page,'journal');await object(page,'enter');await object(page,'curator')
+      await (await dialog(page,'Хранитель галереи')).getByRole('button',{name:'Осмотреть полотно вместе'}).click()
+      await closeReply(page);await object(page,'inventory');await object(page,'gallery-paint')
+      await object(page,'lighthouse-object')
+      const d=await dialog(page,'Маяк на мысе')
+      await expect(d.locator('.ch06-image-window img')).toHaveAttribute('src',new RegExp(expected))
+      await observe(d,'lighthouse','На левом мысе','На правом мысе')
+      const label=await artLabel(d,'a')
+      await d.getByRole('radio',{name:'Полотно '+label,exact:true}).check()
+      await d.getByRole('button',{name:'Проверить отметку'}).click()
+      await expect(d).toHaveCount(0)
+    } finally {await context.close()}
   }
 })

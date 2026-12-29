@@ -43,8 +43,31 @@ def validate(p):
             raise ValueError("Неверный режим")
 
 
+# Координаты зон на изображениях в сетке 3 × 3.
+ZONES = {
+    "lighthouse": {"a": (0, (0, 1)), "b": (2, (0, 1))},
+    "shore": {"a": (1, (1,)), "b": (1, (1,))},
+    "boat": {"a": (2, (1,)), "b": (0, (1,))},
+}
+
 def check(p, answer):
-    return isinstance(answer, list) and all(isinstance(v, str) for v in answer) and answer == p.answer
+    if not isinstance(answer, list) or not all(isinstance(v, str) for v in answer): return False
+    data = p.config["public"]
+    if p.kind == "ch06-compare":
+        feature = data["feature"]
+        if feature == "painting": return answer == p.answer
+        if len(answer) != 5 or answer[0] != p.answer[0]: return False
+        for i, art in enumerate(("a", "b"), 1):
+            try:
+                prefix, point = answer[i].split(":")
+                x, y = map(int, point.split(","))
+            except (ValueError, TypeError): return False
+            col, rows = ZONES[feature][art]
+            if prefix != art or x != col or y not in rows: return False
+        return answer[3:] == p.answer[1:]
+    if data["mode"] == "frame":
+        return answer == [f"{slot}:{slot}:0" for slot in ("tl","tr","bl","br")]
+    return answer == p.answer
 
 
 HANDLERS = {k: PuzzleHandler(model, project, validate, check) for k, model, project in [
@@ -54,18 +77,16 @@ HANDLERS = {k: PuzzleHandler(model, project, validate, check) for k, model, proj
 
 
 def compare(feature, title, reference, choices, answer, error):
+    # Канонические идентификаторы изображений сохраняются при перестановке в интерфейсе.
     return Puzzle(id="ch06-" + feature, kind="ch06-compare", title=title,
-        prompt="Сверь обе картины с описанием в описи. Выбери полотно и положение детали.",
-        answer=answer, hints=[reference, "Переключись между полотнами и увеличь нужную деталь.",
-                              "Отметь совпадающее полотно и положение детали."],
-        error_message=error, config={"public": dict(feature=feature, reference=reference,
-            images=[BASE+"bay-a.webp", BASE+"bay-b.webp"], choices=choices,
-            descriptions={
-                "lighthouse":{"a":"Маяк возвышается на скале слева.","b":"Маяк стоит на скале справа."},
-                "shore":{"a":"Берег изгибается вокруг бухты плавной дугой.","b":"Берег тянется почти прямо поперёк бухты."},
-                "boat":{"a":"Белый парусник виден справа.","b":"Белый парусник виден слева."},
-                "painting":{"a":"Маяк слева, берег дугой, парусник справа.","b":"Маяк справа, берег прямой, парусник слева."},
-            }[feature])})
+        prompt="Сверь полотна с описью. Отметь детали на каждом изображении и выбери совпадающее полотно." if feature != "painting"
+               else "Сверь все три признака с описью и выбери полотно.",
+        answer=answer, hints=["Сверь изображение с записью описи.",
+            "Переключись между полотнами и рассмотри детали крупнее.",
+            "Описи соответствует полотно с маяком слева, берегом дугой и парусником справа."],
+        error_message="Сравни выбранное полотно и отмеченные области с описью.",
+        config={"public": dict(feature=feature, reference=reference,
+            images=[BASE+"bay-a.webp", BASE+"bay-b.webp"], choices=choices, descriptions={})})
 
 
 PUZZLES = [
@@ -88,7 +109,7 @@ PUZZLES = [
                "В описи указан год 28 и номер 14."],
         error_message="Сравни обе части номера на табличке и в описи."),
     Puzzle(id="ch06-proof", kind="ch06-proof", title="Сверка фотопластинки",
-        prompt="Свяжи четыре источника и выбери вывод.",
+        prompt="Сверь источники и выбери записи, относящиеся к полотну. Затем сформулируй вывод.",
         answer=["details", "modern", "old", "inventory", "same"],
         hints=["Сравни маяк, берег и парусник.", "Сверь номера на современной и старой рамах.",
                "Оба номера должны совпасть с записью описи."],
@@ -97,12 +118,15 @@ PUZZLES = [
             dict(id="details", text="Изображение и три детали · маяк слева, берег дугой, парусник справа"),
             dict(id="modern", text="Метка на современной раме · Л-28-14"),
             dict(id="old", text="Метка на старой фотографии · Л-28-14"),
-            dict(id="inventory", text="Запись описи 1928 года · Л-28-14")],
-            options=["Это одно полотно, учтённое под номером Л-28-14",
-                     "Совпадает только название",
-                     "Фотография доказывает замену полотна"])}),
+            dict(id="inventory", text="Запись описи 1928 года · Л-28-14"),
+            dict(id="other-photo", text="Снимок мастерской · Л-28-41 · 1931"),
+            dict(id="other-inventory", text="Опись соседнего зала · Л-29-14 · 1929")],
+            options=["Совпадает только название",
+                     "Это одно полотно, учтённое под номером Л-28-14",
+                     "Фотография доказывает замену полотна",
+                     "Данных недостаточно для сравнения"])}),
     Puzzle(id="ch06-frame", kind="ch06-proof", title="Собрать старую раму",
-        prompt="Совмести четыре части фотографии рамы.", answer=["tl", "tr", "bl", "br"],
+        prompt="Совмести четыре части фотографии рамы.", answer=["tl:tl:0", "tr:tr:0", "bl:bl:0", "br:br:0"],
         hints=["Углы орнамента смотрят наружу.", "Табличка находится в нижней части.",
                "Продолжи линии резьбы через стыки."],
         error_message="Проверь продолжение орнамента и положение таблички.",
@@ -142,14 +166,14 @@ SCENES = [
     s("gallery", "Зал картин", "gallery.svg", [
         h("curator", "Хранитель галереи", (.07,.19,.15,.71), "talk", choices=[
             dict(id="inspect", text="Осмотреть полотно вместе",
-                 reply="Хранитель поправляет очки. «Делорм говорил о другом полотне с похожим названием. Раму меняли, но старые фотографии остались в архиве. Сверим детали».",
+          reply="Хранитель поправляет очки. «В портовом журнале Делорм указан получателем документов. В галерее есть полотно с похожим названием. Раму меняли, старые фотографии остались в архиве. Сверим детали».",
                  grants=["n:ch06-curator"]),
             dict(id="photo", text="Запросить копию фотопластинки · 24 часа",
                  requires=["p:ch06-mark"], reply="Запрос принят. Копия будет готова через 24 часа.",
                  grants=["n:ch06-request", "i:ch06-request"])]),
         travel("gallery-paint", "Рассмотреть «Вечернюю бухту»", (.33,.05,.38,.42), "painting", ["f:ch06-inventory"]),
         h("inventory", "Опись 1928 года", (.46,.51,.12,.06),
-          message="Опись 1928 года описывает маяк на левом мысе, берег дугой и парусник справа. Инвентарная отметка Л-28-14.",
+          message="Опись 1928 года: «Вечерняя бухта», Л. Моро. Маяк на левом мысе, берег дугой, парусник справа. Инвентарная отметка Л-28-14.",
           grants=["n:ch06-inventory"], requires=["f:ch06-curator"]),
         travel("gallery-work", "В мастерскую рамщика", (.86,.07,.14,.72), "workshop", ["p:ch06-mark"]),
         travel("gallery-photo", "К столу с фотопластинками", (.60,.51,.05,.07), "photos", ["w:ch06-photo"]),
