@@ -322,10 +322,15 @@ def release_focus(ch,st,previous,completed):
 def update_waits(ch,st,now=None):
     now=time.time() if now is None else now
     before=deepcopy((st.get("waits",{}),st["tokens"],st["notes"]))
+    # Older saves can retain an inspection or solved-puzzle token without its
+    # corresponding item or notebook entry. Restore only proven discoveries.
+    earned=tokens(st)
     for s in ch.scenes:
         for o in s.objects:
-            if "f:"+o.id in tokens(st):
-                grant(st,[t for t in o.grants if t.startswith("n:")])
+            discovered="f:"+o.id in earned or (
+                o.kind=="puzzle" and bool(o.puzzle) and "p:"+o.puzzle in earned)
+            if discovered:
+                grant(st,[t for t in o.grants if t.startswith(("i:","n:"))])
     waits=st.setdefault("waits",{})
     for w in ch.waits:
         if meets(w.starts,st):
