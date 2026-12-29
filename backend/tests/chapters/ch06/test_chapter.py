@@ -1,0 +1,140 @@
+from dataclasses import replace
+from types import SimpleNamespace
+import time
+
+import pytest
+from app.chapters.ch06.module import CHAPTER
+from app.game_engine import validate_chapter, correct
+
+
+def test_contract_and_private_answers():
+    ch = CHAPTER.chapter
+    validate_chapter(ch, CHAPTER)
+    assert (CHAPTER.slug, CHAPTER.previous, ch.id, ch.published) == ("ch06", "ch05", "ch06", False)
+    assert ch.wait_seconds == 0 and ch.waits[0].seconds == 86400
+    for puzzle in ch.puzzles:
+        assert correct(puzzle, puzzle.answer, CHAPTER)
+        assert not correct(puzzle, "wrong", CHAPTER)
+        if isinstance(puzzle.answer, list):
+            assert not correct(puzzle, puzzle.answer[:-1], CHAPTER)
+    assert "p:ch06-frame" not in ch.finish
+    assert "p:ch06-receipt" not in ch.finish
+
+
+@pytest.fixture
+def player(seed, monkeypatch):
+    from app import game_engine, game_routes
+    from app.db import Session
+    from app.models import GameProgress
+    from conftest import client_for
+    previous = replace(CHAPTER, slug="ch05", number=5, previous=None,
+        chapter=CHAPTER.chapter.model_copy(update={"id":"ch05", "published":True}))
+    registry = {"ch05":previous, "ch06":CHAPTER}
+    monkeypatch.setattr(game_engine, "chapters", lambda: registry)
+    monkeypatch.setattr(game_routes, "chapters", lambda: registry)
+    state = game_engine.initial(previous.chapter)
+    state.update(tokens=previous.chapter.finish, started_at=time.time()-10)
+    with Session.begin() as db:
+        db.add(GameProgress(user_id=1, chapter="ch05", sandbox=False, version=0, state=state))
+    # The published flag is enabled only in this isolated test.
+    published = replace(CHAPTER, chapter=CHAPTER.chapter.model_copy(update={"published":True}))
+    registry["ch06"] = published
+    client = client_for(1)
+    class Player:
+        base = "/api/v1/game/ch06"
+        def __init__(self):
+            self.game = client.get(self.base).json()
+        def action(self, kind, target="", **extra):
+            response = client.post(self.base+"/action", json=dict(kind=kind, target="ch06-"+target,
+                version=self.game["version"], **extra))
+            if response.status_code == 200:
+                self.game = response.json()["game"]
+            return response
+        def ok(self, kind, target="", **extra):
+            response = self.action(kind, target, **extra)
+            assert response.status_code == 200, response.text
+        def click(self, target):
+            self.ok("interact", target)
+        def solve(self, target, answer):
+            self.click(target)
+            self.ok("solve", target, answer=answer)
+        def restore(self):
+            self.game = client.get(self.base).json()
+        def balance(self):
+            return client.get("/api/v1/me").json()["balance"]
+    return Player(), client
+
+
+def reach_request(p):
+    p.click("journal")
+    p.ok("interact", "enter")
+    p.click("curator")
+    p.ok("talk", "curator", choice="inspect")
+    p.click("inventory")
+    p.ok("interact", "gallery-paint")
+    p.click("lighthouse-object")
+    assert "answer" not in p.game["active"]["puzzle"]
+    assert p.action("solve", "lighthouse-object", answer=["b","На левом мысе","На правом мысе"]).status_code == 400
+    p.ok("solve", "lighthouse-object", answer=["a","На левом мысе","На правом мысе"])
+    p.click("shore-object")
+    assert p.action("solve", "shore-object", answer=["a","Прямой берег","Плавная дуга"]).status_code == 400
+    p.ok("solve", "shore-object", answer=["a","Плавная дуга","Прямой берег"])
+    p.solve("boat-object", ["a","Справа","Слева"])
+    p.solve("painting-object", ["a"])
+    p.ok("interact", "painting-back")
+    assert p.action("interact", "mark-object").status_code == 403
+    p.click("plate")
+    p.click("mark-object")
+    assert p.action("solve", "mark-object", answer="Л-28-41").status_code == 400
+    p.ok("solve", "mark-object", answer="Л-28-14")
+    p.ok("interact", "reverse-gallery")
+    p.click("curator")
+    p.ok("talk", "curator", choice="photo")
+
+
+def test_wait_restore_main_without_optional_and_single_award(player, monkeypatch):
+    from app import game_engine
+    p, client = player
+    reach_request(p)
+    end = p.game["waits"][0]["ends_at"]
+    assert p.game["ends_at"] is None
+    assert p.action("interact", "gallery-photo").status_code == 403
+    p.restore()
+    assert p.game["waits"][0]["ends_at"] == end
+    monkeypatch.setattr(game_engine, "time", SimpleNamespace(time=lambda: end+1))
+    p.restore()
+    p.ok("interact", "gallery-photo")
+    p.click("photo")
+    p.click("old-mark")
+    p.click("proof-object")
+    assert p.action("solve", "proof-object", answer=["details","same"]).status_code == 400
+    version = p.game["version"]
+    p.ok("solve", "proof-object", answer=["details","modern","old","inventory","same"])
+    assert p.game["stars"] == [0] and p.game["finished"] and p.balance() == 120
+    assert p.game["ends_at"] == end+1
+    stale = client.post(p.base+"/action", json={"kind":"solve","target":"ch06-proof-object",
+        "version":version,"answer":["details","modern","old","inventory","same"]})
+    assert stale.status_code == 409
+    p.restore()
+    p.ok("depart")
+    assert p.balance() == 120
+
+
+def test_optional_frame_and_receipt_award_once(player, monkeypatch):
+    from app import game_engine
+    p, _ = player
+    reach_request(p)
+    p.ok("interact", "gallery-work")
+    p.solve("receipts", ["frame-1931","replacement"])
+    p.ok("interact", "work-gallery")
+    end = p.game["waits"][0]["ends_at"]
+    monkeypatch.setattr(game_engine, "time", SimpleNamespace(time=lambda: end+1))
+    p.restore()
+    p.ok("interact", "gallery-photo")
+    p.click("photo")
+    p.solve("frame-object", ["tl","tr","bl","br"])
+    p.click("old-mark")
+    p.solve("proof-object", ["details","modern","old","inventory","same"])
+    assert p.game["stars"] == [0,1,2] and p.balance() == 140
+    p.restore()
+    assert p.balance() == 140

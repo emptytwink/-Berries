@@ -102,6 +102,33 @@ def test_search_hints_are_free_and_persist(seed):
     assert restored.action("hint","clock").status_code==403
     assert c.get("/api/v1/me").json()["balance"]==100
 
+def test_legacy_discoveries_restore_ticket_and_route_before_lock(seed):
+    from copy import deepcopy
+    from sqlalchemy import select
+    from app.db import Session
+    from app.models import GameProgress
+
+    c=client_for(1);p=Player(c)
+    assert not p.game["items"] and not p.game["notes"]
+    through_hotel(p)
+    with Session.begin() as db:
+        row=db.scalar(select(GameProgress).where(GameProgress.user_id==1,
+            GameProgress.chapter=="belmor-1",GameProgress.sandbox==False))
+        st=deepcopy(row.state)
+        # A legacy save retained the discovery and solution but lost their rewards.
+        st["tokens"]=[t for t in st["tokens"] if t not in ("i:ticket","n:route","f:assemble")]
+        st["notes"]=[n for n in st["notes"] if n!="route"]
+        row.state=st
+        old_version=row.version
+    restored=Player(c)
+    assert restored.game["version"]==old_version+1
+    assert "ticket" in {i["id"] for i in restored.game["items"]}
+    assert [n["id"] for n in restored.game["notes"]].count("route")==1
+    assert Player(c).game["version"]==restored.game["version"]
+    restored.click("roomletter")
+    restored.solve("lock","247")
+    assert c.get("/api/v1/me").json()["balance"]==100
+
 def test_concurrent_reward_and_version_conflict(seed):
     c=client_for(1);p=Player(c)
     through_hotel(p);p.click("roomletter")

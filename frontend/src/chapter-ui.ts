@@ -31,6 +31,8 @@ export type ChapterUI = {
   departedGoal?: string
   departLabel?: string
   completion?: { object: string; title: string; heading: string; text: string }
+  results?: { image: string; alt: string }
+  sceneLists?: string[]
   readingObjects?: string[]
   objectArt?: Record<string, string>
   readingArt?: Record<string, string>

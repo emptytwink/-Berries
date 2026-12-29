@@ -12,6 +12,7 @@ class PuzzleHandler:
     project: Callable[[Puzzle], BaseModel]
     validate: Callable[[Puzzle], None]
     check: Callable[[Puzzle, str | list[str] | None], bool]
+    verified: Callable[[Puzzle, str | list[str] | None], dict[str, str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class ChapterModule:
     chapter: Chapter
     locations: str
     visuals: dict[str, dict[str, Any]] = field(default_factory=dict)
+    visual_states: dict[str, list[tuple[tuple[str, ...], str, str]]] = field(default_factory=dict)
     puzzle_handlers: dict[str, PuzzleHandler] = field(default_factory=dict)
     visited_navigation: bool = True
     framed: bool = False
