@@ -14,8 +14,7 @@
 .plan-cell:focus-visible {z-index:2;outline-offset:-3px}
 .plan-overlay {position:absolute;inset:0;pointer-events:none}
 .plan-drawing {display:block;width:100%;height:100%;overflow:visible}
-.plan-preview.valid {opacity:.8;filter:drop-shadow(0 0 3px #597c43)}
-.plan-preview.invalid {opacity:.7;filter:sepia(1) saturate(4) hue-rotate(320deg)}
+.plan-preview {opacity:.8;filter:drop-shadow(0 2px 3px #68472d55)}
 .plan-tray {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .plan-tile {position:relative;display:grid;place-items:center;min-height:76px;padding:5px 12px 5px 5px;
   border:1px solid #b99a69;border-radius:4px;background:#d9c198;touch-action:none;cursor:grab}
@@ -46,6 +45,15 @@
 .ledger-paper button {display:block;width:100%;min-height:44px;text-align:left;padding:7px;
   border-bottom:1px solid #c6ad85;color:#42301e;font:16px/1.25 Georgia,serif}
 .ledger-paper button.selected {background:#e8d2a7;outline-offset:-2px}
+.ledger-testimony {margin:0;padding:10px 12px;border-left:2px solid #aa8659;background:#f7ecd5;
+  color:#513b29;font:16px/1.45 Georgia,serif}
+.ledger-slots {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.ledger-slots button {min-height:60px;text-align:left;padding:7px 9px;border:1px solid #b99a69;
+  background:#f7ecd5;color:#513b29;border-radius:4px;overflow-wrap:anywhere}
+.ledger-slots button[aria-pressed=true] {outline:2px solid #805124;outline-offset:-2px}
+.ledger-slots b,.ledger-slots span {display:block}
+.ledger-slots b {font:600 14px/1.3 system-ui,sans-serif}
+.ledger-slots span {font:14px/1.3 Georgia,serif;margin-top:3px}
 .quote-links {display:grid;gap:3px;border:1px solid #b99a69;padding:8px 10px}
 .quote-links legend {font:600 15px Georgia,serif}
 .quote-links label {display:flex;align-items:center;gap:8px;min-height:44px}

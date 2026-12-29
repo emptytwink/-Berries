@@ -84,9 +84,12 @@ def validate_chapter(ch):
         if p.kind=="seating" and (len(p.rows)!=3 or len(set(p.options))!=3 or not isinstance(p.answer,list)
                                   or sorted(p.answer)!=sorted(p.options)):
             raise ValueError("Некорректная рассадка")
-        if p.kind=="evidence" and (not isinstance(p.answer,list) or len(p.answer)!=2
-                                  or p.answer[0] not in p.rows or p.answer[1] not in p.evidence):
-            raise ValueError("Некорректная запись журнала")
+        if p.kind=="evidence":
+            if (not isinstance(p.answer,list) or len(p.answer)!=(3 if p.supporting_record else 2)
+                    or p.answer[0] not in p.rows or p.answer[-1] not in p.evidence
+                    or (p.supporting_record and (not p.testimony or p.answer[1] not in p.rows
+                                                or p.answer[0]==p.answer[1]))):
+                raise ValueError("Некорректная запись журнала")
     for t in ch.tasks:
         if t.scene not in scenes: raise ValueError("Сцена задания отсутствует")
         check(t.requires+t.done,known);check(["i:"+i for i in t.items],known)
@@ -401,6 +404,8 @@ def view(ch,st,version,sandbox,now=None):
             public={"id":p.id,"kind":p.kind,"title":p.title,"prompt":p.prompt,
                     "options":p.options,"rows":p.rows,"evidence":p.evidence,
                     "image":p.image,"image_rect":p.image_rect}
+            if p.kind=="evidence" and p.supporting_record:
+                public.update(supporting_record=True,testimony=p.testimony)
             if p.kind=="plan" and p.plan: public["plan"]=p.plan.model_dump(mode="json")
             if p.kind=="code": public["code_length"]=len(p.answer)
             active={"id":o.id,"type":"puzzle","puzzle":public}

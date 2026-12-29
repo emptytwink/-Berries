@@ -69,6 +69,8 @@ class Puzzle(Strict):
     options: list[str] = []
     rows: list[str] = []
     evidence: list[str] = []
+    supporting_record: bool = False
+    testimony: str = ""
     answer: str | list[str]
     hints: list[str]
     error_message: str = "Пока не сходится. Проверь улики и попробуй ещё раз."

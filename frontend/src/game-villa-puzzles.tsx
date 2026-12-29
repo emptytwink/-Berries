@@ -59,19 +59,38 @@ export function SeatingPuzzle({puzzle,busy,onSolve}:{puzzle:GamePuzzle;busy:bool
   </div>
 }
 
-export function EvidencePuzzle({puzzle,busy,onSolve}:{puzzle:GamePuzzle;busy:boolean;onSolve:(v:string[])=>void}) {
-  const [row,setRow]=useState(''),[quote,setQuote]=useState('')
+export function EvidencePuzzle({puzzle,busy,onSolve,onEdit}:{puzzle:GamePuzzle;busy:boolean;onSolve:(v:string[])=>void;onEdit:()=>void}) {
+  const [row,setRow]=useState(''),[support,setSupport]=useState(''),[quote,setQuote]=useState('')
+  const [slot,setSlot]=useState<'main'|'support'>('main')
+  const two=puzzle.supporting_record
+  function selectRecord(r:string) {
+    if(two&&slot==='support'){setSupport(r);if(row===r)setRow('')}
+    else {setRow(r);if(support===r)setSupport('');if(two)setSlot('support')}
+    setQuote('');onEdit()
+  }
   return <div className="evidence-game">
     <p>{puzzle.prompt}</p>
+    {two&&<blockquote className="ledger-testimony">{puzzle.testimony}</blockquote>}
+    {two&&<div className="ledger-slots" aria-label="Выбор записей">
+      <button type="button" aria-pressed={slot==='main'} onClick={()=>setSlot('main')}>
+        <b>1. Объявление</b><span>{row||'Выбери строку журнала'}</span>
+      </button>
+      <button type="button" aria-pressed={slot==='support'} onClick={()=>setSlot('support')}>
+        <b>2. Проверка света</b><span>{support||'Выбери строку журнала'}</span>
+      </button>
+    </div>}
     <div className="ledger-paper">
       <div className="ledger-title">Журнал управляющего <small>18 сентября</small></div>
-      {puzzle.rows.map(r=><button type="button" key={r} className={row===r?'selected':''}
-        aria-pressed={row===r} onClick={()=>{setRow(r);setQuote('')}}>{r}</button>)}
+      {puzzle.rows.map(r=><button type="button" key={r} className={row===r||support===r?'selected':''}
+        aria-pressed={row===r||support===r} onClick={()=>selectRecord(r)}>
+        {r}{two&&row===r?' · 1':two&&support===r?' · 2':''}
+      </button>)}
     </div>
-    {row&&<fieldset className="quote-links"><legend>Свяжи запись с репликой Мореля</legend>
+    {row&&(!two||support)&&<fieldset className="quote-links"><legend>{two?'3. Выбери вывод по показаниям':'Свяжи запись с репликой Мореля'}</legend>
       {(puzzle.evidence||[]).map(q=><label key={q}><input type="radio" name="villa-quote" checked={quote===q}
-        onChange={()=>setQuote(q)}/>{q}</label>)}
+        onChange={()=>{setQuote(q);onEdit()}}/>{q}</label>)}
     </fieldset>}
-    <button className="game-action" type="button" disabled={busy||!row||!quote} onClick={()=>onSolve([row,quote])}>Проверить улику</button>
+    <button className="game-action" type="button" disabled={busy||!row||!!two&&!support||!quote}
+      onClick={()=>onSolve(two?[row,support,quote]:[row,quote])}>Проверить улику</button>
   </div>
 }

@@ -4,7 +4,6 @@ import type { PlanCell, PlanData, PlanPiece } from './game-types'
 type Placement={id:string;x:number;y:number}
 type Point={x:number;y:number}
 type Drag={id:string;pointer:number;start:Point;offset:Point;moved:boolean}
-const dirs=[[0,-1],[1,0],[0,1],[-1,0]], opposite=[2,3,0,1]
 const dimensions=(p:PlanPiece)=>({w:Math.max(...p.cells.map(c=>c.x))+1,h:Math.max(...p.cells.map(c=>c.y))+1})
 const key=(x:number,y:number)=>x+','+y
 function cellsOnBoard(plan:PlanData,placements:Placement[],except='') {
@@ -17,23 +16,11 @@ function cellsOnBoard(plan:PlanData,placements:Placement[],except='') {
 }
 export function fits(plan:PlanData,placements:Placement[],candidate:Placement) {
   const piece=plan.pieces.find(p=>p.id===candidate.id)
-  if(!piece)return false
+  if(!piece||!Number.isInteger(candidate.x)||!Number.isInteger(candidate.y))return false
   const cells=cellsOnBoard(plan,placements,candidate.id), size=plan.size
   for(const c of piece.cells){
     const x=candidate.x+c.x,y=candidate.y+c.y
     if(x<0||y<0||x>=size||y>=size||cells.has(key(x,y)))return false
-    cells.set(key(x,y),c)
-  }
-  for(const [pos,c] of cells){
-    const [x,y]=pos.split(',').map(Number)
-    for(let d=0;d<4;d++){
-      const [dx,dy]=dirs[d],nx=x+dx,ny=y+dy,other=cells.get(key(nx,ny))
-      if(other&&other.edges[opposite[d]]!==c.edges[d])return false
-      if(nx<0||ny<0||nx>=size||ny>=size){
-        const opening=plan.openings.some(([a,b,dir])=>a===x&&b===y&&dir===d)
-        if(c.edges[d]!== (opening?2:1))return false
-      }
-    }
   }
   return true
 }
@@ -68,10 +55,10 @@ function PieceArt({piece}:{piece:PlanPiece}) {
   return <Drawing cells={piece.cells} width={w} height={h}/>
 }
 
-export function PlanPuzzle({plan,busy,onSolve}:{plan:PlanData;busy:boolean;onSolve:(v:string[])=>void}) {
+export function PlanPuzzle({plan,busy,onSolve,onEdit}:{plan:PlanData;busy:boolean;onSolve:(v:string[])=>void;onEdit:()=>void}) {
   const [placed,setPlaced]=useState<Placement[]>([]),[history,setHistory]=useState<Placement[][]>([])
   const [selected,setSelected]=useState<string|null>(null),[preview,setPreview]=useState<Placement|null>(null)
-  const [message,setMessage]=useState(''),[confirm,setConfirm]=useState(false)
+  const [confirm,setConfirm]=useState(false)
   const [ghost,setGhost]=useState<{id:string;x:number;y:number}|null>(null)
   const board=useRef<HTMLDivElement>(null),drag=useRef<Drag|null>(null)
   function cellAt(x:number,y:number):Point|null {
@@ -81,9 +68,9 @@ export function PlanPuzzle({plan,busy,onSolve}:{plan:PlanData;busy:boolean;onSol
   }
   function place(id:string,x:number,y:number) {
     const next={id,x,y}
-    if(!fits(plan,placed,next)){setMessage('Здесь фрагмент не совпадает с краями или линиями.');return}
+    if(!fits(plan,placed,next))return
     const updated=[...placed.filter(p=>p.id!==id),next]
-    setHistory(h=>[...h,placed]);setPlaced(updated);setSelected(null);setMessage('Фрагмент установлен.');setConfirm(false)
+    setHistory(h=>[...h,placed]);setPlaced(updated);setSelected(null);setConfirm(false);onEdit()
   }
   function occupant(x:number,y:number) {
     return placed.find(p=>plan.pieces.find(v=>v.id===p.id)?.cells.some(c=>p.x+c.x===x&&p.y+c.y===y))
@@ -91,7 +78,7 @@ export function PlanPuzzle({plan,busy,onSolve}:{plan:PlanData;busy:boolean;onSol
   function chooseCell(x:number,y:number) {
     if(selected){place(selected,x,y);return}
     const p=occupant(x,y)
-    if(p){setSelected(p.id);setMessage('Выбери новое место для фрагмента.')}
+    if(p)setSelected(p.id)
   }
   function start(e:PointerEvent<HTMLElement>,id:string,offset:Point={x:0,y:0}) {
     if(busy||e.button!==0)return
@@ -111,10 +98,10 @@ export function PlanPuzzle({plan,busy,onSolve}:{plan:PlanData;busy:boolean;onSol
   function end(e:PointerEvent<HTMLElement>) {
     const d=drag.current;if(!d||d.pointer!==e.pointerId)return
     drag.current=null;setGhost(null);setPreview(null)
-    if(d.moved){const p=candidate(e,d);if(p)place(p.id,p.x,p.y);else setMessage('Перенеси фрагмент на сетку.');return}
+    if(d.moved){const p=candidate(e,d);if(p)place(p.id,p.x,p.y);return}
     const c=cellAt(e.clientX,e.clientY)
     if(c&&e.currentTarget===board.current){chooseCell(c.x,c.y);return}
-    setSelected(d.id);setMessage('Нажми на клетку для верхнего левого угла фрагмента.')
+    setSelected(d.id)
   }
   function cancel(){drag.current=null;setPreview(null);setGhost(null)}
   function boardStart(e:PointerEvent<HTMLDivElement>){
@@ -137,7 +124,7 @@ export function PlanPuzzle({plan,busy,onSolve}:{plan:PlanData;busy:boolean;onSol
         aria-label={`Клетка ${i%plan.size+1}, ${Math.floor(i/plan.size)+1}`}
         onClick={e=>{if(e.detail===0)chooseCell(i%plan.size,Math.floor(i/plan.size))}}/>)}
       <div className="plan-overlay"><Drawing cells={drawn} width={plan.size} height={plan.size}/></div>
-      {preview&&previewPiece&&<div className={'plan-overlay plan-preview '+(previewValid?'valid':'invalid')}>
+      {preview&&previewPiece&&previewValid&&<div className="plan-overlay plan-preview">
         <Drawing cells={previewPiece.cells.map(c=>({...c,x:c.x+preview.x,y:c.y+preview.y}))} width={plan.size} height={plan.size}/>
       </div>}
     </div>
@@ -150,15 +137,15 @@ export function PlanPuzzle({plan,busy,onSolve}:{plan:PlanData;busy:boolean;onSol
       </button>)}
     </div>
     {ghost&&ghostPiece&&<div className="plan-ghost" style={{left:ghost.x,top:ghost.y}}><PieceArt piece={ghostPiece}/></div>}
-    <p className="plan-status" role="status">{message||`Установлено ${placed.length} из ${plan.pieces.length}`}</p>
+    <p className="plan-status" role="status">Установлено {placed.length} из {plan.pieces.length}</p>
     <div className="plan-controls">
       <button type="button" className="game-plain" disabled={!history.length} onClick={()=>{
-        setPlaced(history[history.length-1]);setHistory(h=>h.slice(0,-1));setSelected(null);setMessage('Ход отменён.')
+        setPlaced(history[history.length-1]);setHistory(h=>h.slice(0,-1));setSelected(null);onEdit()
       }}>Отменить ход</button>
       <button type="button" className="game-plain" disabled={!placed.length} onClick={()=>setConfirm(true)}>Сбросить</button>
     </div>
     {confirm&&<div className="plan-confirm">Очистить весь план?
-      <button type="button" className="game-plain" onClick={()=>{setHistory(h=>[...h,placed]);setPlaced([]);setSelected(null);setConfirm(false);setMessage('План очищен.')}}>Очистить</button>
+      <button type="button" className="game-plain" onClick={()=>{setHistory(h=>[...h,placed]);setPlaced([]);setSelected(null);setConfirm(false);onEdit()}}>Очистить</button>
       <button type="button" className="game-plain" onClick={()=>setConfirm(false)}>Оставить</button>
     </div>}
     <button type="button" className="game-action" disabled={busy||placed.length!==plan.pieces.length}

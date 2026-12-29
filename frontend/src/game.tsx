@@ -314,9 +314,9 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
     </Modal>}
     {active?.type==='puzzle'&&!panel&&!reading&&<Modal title={active.puzzle.title} onClose={closeActive}>
       {active.puzzle.kind==='plan'&&active.puzzle.plan
-        ?<PlanPuzzle key={active.id} plan={active.puzzle.plan} busy={busy} onSolve={solve}/>
+        ?<PlanPuzzle key={active.id} plan={active.puzzle.plan} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
         :active.puzzle.kind==='seating'?<SeatingPuzzle key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve}/>
-        :active.puzzle.kind==='evidence'?<EvidencePuzzle key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve}/>
+        :active.puzzle.kind==='evidence'?<EvidencePuzzle key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
         :<PuzzleForm key={active.id} puzzle={active.puzzle} busy={busy} draftKey={'game-puzzle:'+game.chapter.id+':'+active.id} onSolve={solve}/>}
       <button className="game-plain" disabled={busy} onClick={async()=>{const r=await action({kind:'hint',target:active.id});if(r)setHint(r.message)}}>Получить подсказку</button>
       {active.id==='chronology'&&receipt&&<button className="game-plain" onClick={readReceipt}>Открыть квитанцию</button>}

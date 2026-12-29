@@ -17,6 +17,7 @@ async function object(page:Page,id:string) {
 }
 async function shot(page:Page,name:string,project:string) {
   if(process.env.VILLA_SCREENSHOTS!=='1')return
+  if(process.env.VILLA_SHOT_FILTER&&!name.includes(process.env.VILLA_SHOT_FILTER))return
   const toast=page.getByRole('button',{name:'Закрыть сообщение'})
   if(await toast.isVisible()&&await page.getByRole('dialog').count()===0)
     await toast.tap({timeout:1000}).catch(()=>{})
@@ -113,12 +114,26 @@ for(const optional of [false,true])test('вилла '+(optional?'с тремя �
   await expect(dialog.locator('.plan-preview')).toBeVisible()
   await capture('04-drag')
   await page.mouse.up()
-  await expect(dialog.getByRole('status')).toContainText('Фрагмент установлен')
+  await expect(dialog.getByRole('status')).toContainText('Установлено 1 из 7')
   await click(page,'Отменить ход')
-  await tile('a').tap();await cell(4,4).tap()
-  await expect(dialog.getByRole('status')).toContainText('не совпадает')
+  // A fragment may be placed on any free cells, even with mismatched walls.
+  await tile('a').tap();await cell(2,1).tap()
+  await expect(dialog.getByRole('status')).toContainText('Установлено 1 из 7')
+  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await click(page,'Отменить ход')
+  if(optional){
+    // Swapping the two equally sized fragments fills the grid but breaks the plan.
+    for(const [id,x,y] of [['a',0,0],['b',3,2],['c',1,1],['d',1,2],['e',0,2],['f',3,0],['g',2,3]] as const){
+      await tile(id).tap();await cell(x,y).tap()
+    }
+    await click(page,'Проверить план')
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await click(page,'Сбросить');await click(page,'Очистить')
+    await expect(dialog.getByRole('status')).toContainText('Установлено 0 из 7')
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+  }
   for(const [id,x,y] of [['a',0,0],['b',3,0],['c',1,1],['d',1,2],['e',0,2],['f',3,2],['g',2,3]] as const){
-    if(id!=='a')await tile(id).tap()
+    await tile(id).tap()
     await cell(x,y).tap()
     if(id==='c')await capture('05-plan-partial')
   }
@@ -166,13 +181,16 @@ for(const optional of [false,true])test('вилла '+(optional?'с тремя �
     await object(page,'villa-log')
     await expect(dialog.getByRole('heading',{name:'Журнал подготовки'})).toBeVisible()
     await capture('13-journal')
-    await dialog.getByRole('button',{name:'21:30 — открыты двери'}).tap()
-    await dialog.getByRole('radio',{name:'Двери открыли в 21:30.'}).check()
+    await expect(dialog.getByText(/Зал показа я объявил готовым/)).toBeVisible()
+    await dialog.getByRole('button',{name:'21:50 — объявлена готовность столовой'}).tap()
+    await dialog.getByRole('button',{name:'21:45 — проверен свет в столовой'}).tap()
+    await dialog.getByRole('radio',{name:'К объявлению свет уже проверили, напитки подали позже.'}).check()
     await click(page,'Проверить улику')
     await expect(dialog.getByRole('alert')).toBeVisible()
-    await expect(dialog.getByRole('alert')).toBeVisible()
-    await dialog.getByRole('button',{name:'21:40 — объявлено о готовности зала'}).tap()
-    await dialog.getByRole('radio',{name:'Зал объявили готовым в 21:40.'}).check()
+    await dialog.getByRole('button',{name:/1\. Объявление/}).tap()
+    await dialog.getByRole('button',{name:'21:40 — объявлена готовность зала показа'}).tap()
+    await dialog.getByRole('button',{name:'21:35 — проверен свет над «Вечерней бухтой»'}).tap()
+    await dialog.getByRole('radio',{name:'К объявлению свет уже проверили, напитки подали позже.'}).check()
     await click(page,'Проверить улику')
     await expect(dialog).toHaveCount(0)
   }

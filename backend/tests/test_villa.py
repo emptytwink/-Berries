@@ -72,8 +72,13 @@ def test_main_route_timer_and_optional_rewards(seed,monkeypatch):
     v.click("villa-log")
     puzzle=v.game["active"]["puzzle"]
     assert "answer" not in puzzle
-    assert v.action("solve","villa-log",answer=[puzzle["rows"][2],puzzle["evidence"][0]]).status_code==400
-    v.ok("solve","villa-log",answer=["21:40 — объявлено о готовности зала","Зал объявили готовым в 21:40."])
+    assert puzzle["supporting_record"] and puzzle["testimony"]
+    correct=["21:40 — объявлена готовность зала показа","21:35 — проверен свет над «Вечерней бухтой»",
+             "К объявлению свет уже проверили, напитки подали позже."]
+    assert v.action("solve","villa-log",answer=correct[:2]).status_code==400
+    assert v.action("solve","villa-log",answer=[correct[0],puzzle["rows"][5],correct[2]]).status_code==400
+    assert v.action("solve","villa-log",answer=[correct[0],correct[1],puzzle["evidence"][1]]).status_code==400
+    v.ok("solve","villa-log",answer=correct)
     assert v.game["stars"]==[0,1,2] and v.game["ends_at"]==end
     assert c.get("/api/v1/me").json()["balance"]==160
     assert c.get("/api/v1/game/villa").json()["stars"]==[0,1,2]

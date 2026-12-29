@@ -3,7 +3,7 @@ export type GameObject = {id:string;label:string;rect:Rect;kind:'inspect'|'pick'
 export type PlanCell = {x:number;y:number;edges:number[];label:string}
 export type PlanPiece = {id:string;cells:PlanCell[]}
 export type PlanData = {size:number;pieces:PlanPiece[];openings:number[][];labels:string[]}
-export type GamePuzzle = {id:string;kind:'order'|'code'|'choice'|'match'|'cipher'|'photo'|'timetable'|'plan'|'seating'|'evidence';title:string;prompt:string;options:string[];rows:string[];evidence?:string[];code_length?:number;image?:string;image_rect?:Rect;plan?:PlanData}
+export type GamePuzzle = {id:string;kind:'order'|'code'|'choice'|'match'|'cipher'|'photo'|'timetable'|'plan'|'seating'|'evidence';title:string;prompt:string;options:string[];rows:string[];evidence?:string[];supporting_record?:boolean;testimony?:string;code_length?:number;image?:string;image_rect?:Rect;plan?:PlanData}
 export type GameActive = {id:string;type:'puzzle';puzzle:GamePuzzle} | {id:string;type:'talk';title:string;choices:{id:string;text:string}[]}
 export type GameState = {
   chapter_route?:{number:number;slug?:string;title:string;locations:string;playable:boolean}[]
