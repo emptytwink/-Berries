@@ -20,6 +20,11 @@ from app.services import change_wallet
 from app import game_engine, game_routes
 
 Base.metadata.create_all(engine)
+if os.getenv("E2E_ADMIN_EMAIL") and os.getenv("E2E_ADMIN_PASSWORD"):
+    with Session.begin() as db:
+        begin_write(db)
+        db.add(User(email=os.environ["E2E_ADMIN_EMAIL"], name="Тестовый администратор",
+                    password=PasswordHasher().hash(os.environ["E2E_ADMIN_PASSWORD"]), admin=True))
 offset=0
 clock=SimpleNamespace(time=lambda:time.time()+offset)
 game_engine.time=clock

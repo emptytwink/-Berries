@@ -4,24 +4,41 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { world } from './adventure-helpers'
 
-const api='http://127.0.0.1:18761'
-const headers={'X-Test-Token':'local-villa-test-clock-2026'}
+const api=process.env.E2E_API_URL||'http://127.0.0.1:18761'
+const headers={'X-Test-Token':process.env.E2E_CLOCK_TOKEN||'local-villa-test-clock-2026'}
 async function click(page:Page,name:string) {
   await page.getByRole('dialog').getByRole('button',{name,exact:true}).tap()
 }
 async function object(page:Page,id:string) {
-  const el=page.locator(`[data-scene-object="${id}"]`)
+  if(id==='villa-gallery-corridor'){
+    await page.getByRole('button',{name:'В коридор',exact:true}).tap()
+    await page.waitForTimeout(380)
+    return
+  }
+  const el=page.locator(`[data-scene-object="${id}"], [data-travel-object="${id}"]`)
   await expect(el).toBeVisible()
   await el.tap()
   await page.waitForTimeout(380)
 }
+async function deduction(page:Page,answers:string[]) {
+  const dialog=page.getByRole('dialog')
+  await expect(dialog.locator('.deduction-question')).toBeVisible()
+  for(const [i,answer] of answers.entries()){
+    await expect(dialog.getByRole('button',{name:'Вопрос '+(i+1),exact:true})).toHaveAttribute('aria-current','step')
+    const field=dialog.locator('.deduction-input')
+    if(await field.count())await field.fill(answer)
+    else await dialog.getByRole('radio',{name:answer,exact:true}).check()
+    await click(page,i===answers.length-1?'Проверить выводы':'Дальше')
+  }
+  await expect(dialog).toHaveCount(0)
+}
 async function shot(page:Page,name:string,project:string) {
   if(process.env.VILLA_SCREENSHOTS!=='1')return
-  if(process.env.VILLA_SHOT_FILTER&&!name.includes(process.env.VILLA_SHOT_FILTER))return
+  if(process.env.VILLA_SHOT_FILTER&&!process.env.VILLA_SHOT_FILTER.split(',').some(s=>name.includes(s)))return
   const toast=page.getByRole('button',{name:'Закрыть сообщение'})
   if(await toast.isVisible()&&await page.getByRole('dialog').count()===0)
     await toast.tap({timeout:1000}).catch(()=>{})
-  const dir=resolve(fileURLToPath(new URL('../../docs/screenshots/chapter-2/',import.meta.url)),project)
+  const dir=resolve(process.env.VILLA_SCREENSHOT_DIR||fileURLToPath(new URL('../../docs/screenshots/chapter-2/',import.meta.url)),project)
   mkdirSync(dir,{recursive:true})
   await expect.poll(()=>page.locator('.scene-picture img').evaluate((i:HTMLImageElement)=>i.complete&&i.naturalWidth>0)).toBe(true)
   await page.evaluate(()=>new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))
@@ -149,6 +166,12 @@ for(const optional of [false,true])test('вилла '+(optional?'с тремя �
   await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-label','Сцена: Галерея Верне')
   await capture('08-gallery')
   await object(page,'villa-gallery-fall');await click(page,'Осмотреть')
+  if(optional){
+    await page.setViewportSize({width:info.project.name==='iphone'?844:1194,height:info.project.name==='iphone'?390:834})
+    await expect(page.locator('[data-scene-object="villa-inspector"]')).toBeVisible()
+    await capture('19-gallery-landscape')
+    await page.setViewportSize({width:info.project.name==='iphone'?390:834,height:info.project.name==='iphone'?844:1194})
+  }
   await object(page,'villa-inspector');await click(page,'Сообщить о падении');await click(page,'Продолжить')
   await object(page,'villa-folder')
   await expect(dialog.getByRole('heading',{name:'Папка картины'})).toBeVisible()
@@ -157,10 +180,15 @@ for(const optional of [false,true])test('вилла '+(optional?'с тремя �
   await expect(dialog.getByText('Запись сохранена в блокноте')).toBeVisible()
   await capture('10-note');await click(page,'Убрать письмо')
   await object(page,'villa-mark');await click(page,'Осмотреть')
+  await object(page,'villa-gallery-corridor');await object(page,'villa-corridor-hall')
+  await object(page,'villa-archive');await capture('16-archive');await deduction(page,['60','40','R-12'])
+  await object(page,'villa-hall-corridor');await object(page,'villa-corridor-gallery')
+  await object(page,'villa-filecheck');await capture('17-filecheck');await deduction(page,['G-4','21:28','16','После объявления готовности'])
   await object(page,'villa-delorme')
-  await expect(dialog.getByRole('heading',{name:'Делорм у двери'})).toBeVisible()
+  await expect(dialog.getByRole('heading',{name:'Позвать Делорма'})).toBeVisible()
   await capture('11-delorme')
   await click(page,'Где вы были во время показа?');await click(page,'Продолжить')
+  await object(page,'villa-alibi');await capture('18-alibi');await deduction(page,['21:42','21:52','21:47 — Делорм в галерее','Присутствие не доказывает причину падения'])
   await object(page,'villa-hand');await click(page,'Применить · Записка Верне')
   await expect(dialog.getByRole('heading',{name:'Глава II завершена'})).toBeVisible()
   await capture('14-complete');await click(page,'Продолжить осмотр')

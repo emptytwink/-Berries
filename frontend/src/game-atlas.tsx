@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { ArrowRight, Check, LockKeyhole, MapPin } from 'lucide-react'
 import type { GameState } from './game-types'
+import { chapterUI, type ChapterAtlasProps } from './chapter-ui'
 import './game-atlas.css'
 
 type Point=[number,number]
@@ -23,11 +24,13 @@ function segment(a:Point,b:Point) {
   return 'M '+x1+' '+y1+' Q '+((x1+x2)/2+18)+' '+((y1+y2)/2-12)+' '+x2+' '+y2
 }
 
-type AtlasProps={game:GameState;busy:boolean;onEnter:(id:string)=>void;onChapter?:(slug:string)=>void;lobby?:boolean}
+type AtlasProps=ChapterAtlasProps
 
 export function GameAtlas(props:AtlasProps) {
   const [mode,setMode]=useState<'chapters'|'places'>((props.game.chapter_route?.length||0)>1?'chapters':'places')
-  if(props.game.chapter.slug==='villa')return <VillaAtlas {...props}/>
+  const Atlas=chapterUI(props.game.chapter.slug)?.atlas
+  if(Atlas&&Atlas!=='belmor')return <Atlas {...props}/>
+  if(!Atlas)return <SceneListAtlas {...props}/>
   return <div className="atlas-views">
     {(props.game.chapter_route?.length||0)>1&&<nav className="atlas-tabs" aria-label="Вид карты">
       <button aria-pressed={mode==='chapters'} onClick={()=>setMode('chapters')}>Главы</button>
@@ -38,12 +41,12 @@ export function GameAtlas(props:AtlasProps) {
   </div>
 }
 
-function VillaAtlas({game,busy,onEnter}:AtlasProps) {
+function SceneListAtlas({game,busy,onEnter}:AtlasProps) {
   const [selected,setSelected]=useState(game.scene.id)
   const stop=game.map.find(s=>s.id===selected)
-  return <section className="villa-atlas" aria-label="Маршрут по вилле">
-    <div className="villa-atlas-route">
-      {game.map.map((s,i)=><button key={s.id} type="button" className={s.id===selected?'selected':''}
+  return <section className="scene-list-atlas" aria-label="Места главы">
+    <div>
+      {game.map.map((s,i)=><button key={s.id} type="button" className="game-plain"
         aria-pressed={s.id===selected} onClick={()=>setSelected(s.id)}>
         <span>{i+1}</span><b>{s.title}</b><small>{s.id===game.scene.id?'Сейчас здесь':s.visited?'Посещено':'Не посещено'}</small>
       </button>)}

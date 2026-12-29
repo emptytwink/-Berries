@@ -1,0 +1,119 @@
+"""Run chapter browser tests against a private database and private ports."""
+import argparse
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def free_port(requested):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", requested or 0))
+        return sock.getsockname()[1]
+
+
+def wait_for(url, process):
+    for _ in range(150):
+        if process.poll() is not None:
+            raise RuntimeError(f"Процесс завершился до запуска {url}")
+        try:
+            with urllib.request.urlopen(url, timeout=1):
+                return
+        except OSError:
+            time.sleep(.2)
+    raise RuntimeError(f"Сервер не ответил: {url}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--suite", choices=["game", "villa", "mobile", "chapter", "all"], default="game")
+    parser.add_argument("--chapter", help="Two-digit chapter number for the chapter suite")
+    parser.add_argument("--browser", choices=["chromium", "webkit"], default="chromium")
+    parser.add_argument("--backend-port", type=int)
+    parser.add_argument("--frontend-port", type=int)
+    args = parser.parse_args()
+    if args.suite == "chapter":
+        if not args.chapter or len(args.chapter) != 2 or not args.chapter.isdigit() or args.chapter == "00":
+            parser.error("Для chapter укажи --chapter с двузначным номером")
+        chapter_tests = ROOT / "frontend" / "tests" / "chapters" / ("ch" + args.chapter)
+        if not chapter_tests.is_dir():
+            parser.error(f"Каталог тестов не найден: {chapter_tests}")
+    elif args.chapter:
+        parser.error("--chapter используется вместе с --suite chapter")
+    backend = free_port(args.backend_port)
+    frontend = free_port(args.frontend_port)
+    if backend == frontend:
+        raise ValueError("Порты должны различаться")
+    run = ROOT / ".test-runs" / uuid.uuid4().hex
+    run.mkdir(parents=True)
+    api = f"http://127.0.0.1:{backend}"
+    web = f"http://127.0.0.1:{frontend}"
+    env = os.environ.copy()
+    env.pop("TEST_DATABASE_URL", None)
+    env.pop("VILLA_WAIT_SECONDS", None)
+    env.update({
+        "DATABASE_URL": "sqlite:///" + (run / "lavberries-e2e-session.db").as_posix(),
+        "UPLOAD_DIR": str(run / "uploads"), "E2E_ISOLATED": "1",
+        "E2E_CLOCK_TOKEN": secrets.token_urlsafe(32),
+        "E2E_ADMIN_EMAIL": "admin@test.local", "E2E_ADMIN_PASSWORD": secrets.token_urlsafe(24),
+        "E2E_URL": web, "E2E_API_URL": api, "API_PROXY_TARGET": api, "PUBLIC_ORIGIN": web,
+        "E2E_ARTIFACT_DIR": str(run / "playwright"), "E2E_BROWSER": args.browser,
+        "VITE_CACHE_DIR": str(run / "vite-cache"),
+        "GAME_SCREENSHOT_DIR": str(run / "game-shots"),
+        "VILLA_SCREENSHOT_DIR": str(run / "villa-shots"), "VILLA_E2E": "1",
+    })
+    local_browsers = ROOT / "frontend" / ".playwright-browsers"
+    if args.browser == "webkit" and local_browsers.is_dir():
+        env["PLAYWRIGHT_BROWSERS_PATH"] = str(local_browsers)
+    processes = []
+    with (run / "servers.log").open("w", encoding="utf-8") as log:
+        try:
+            server = subprocess.Popen([sys.executable, "-m", "uvicorn", "e2e_server:app",
+                "--app-dir", "tests", "--host", "127.0.0.1", "--port", str(backend)],
+                cwd=ROOT / "backend", env=env, stdout=log, stderr=subprocess.STDOUT)
+            processes.append(server)
+            wait_for(api + "/health", server)
+            dist = str(run / "dist")
+            subprocess.run(["node", "node_modules/vite/bin/vite.js", "build", "--configLoader", "native",
+                "--outDir", dist], cwd=ROOT / "frontend", env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+            vite = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "preview", "--configLoader", "native",
+                "--outDir", dist,
+                "--host", "127.0.0.1", "--port", str(frontend), "--strictPort"],
+                cwd=ROOT / "frontend", env=env, stdout=log, stderr=subprocess.STDOUT)
+            processes.append(vite)
+            wait_for(web, vite)
+            base = ["node", "node_modules/@playwright/test/cli.js", "test"]
+            suites = {
+                "villa": ["--config=playwright.villa.config.ts"],
+                "game": ["game.spec.ts", "chapter-one-coordinates.spec.ts", "game-atlas.spec.ts"],
+                "mobile": ["adventure-mobile.spec.ts"],
+                "chapter": [rf"chapters[\\/]ch{args.chapter}"] if args.chapter else [],
+            }
+            selected = ["game", "villa", "mobile"] if args.suite == "all" else [args.suite]
+            if args.suite == "all" and (ROOT / "frontend" / "tests" / "chapters").is_dir():
+                selected.append("chapter")
+            print(f"Артефакты проверки {run}", flush=True)
+            result = 0
+            for suite in selected:
+                options = ["chapters"] if suite == "chapter" and not args.chapter else suites[suite]
+                result = max(result, subprocess.call(base + options, cwd=ROOT / "frontend", env=env))
+            return result
+        finally:
+            for process in reversed(processes):
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

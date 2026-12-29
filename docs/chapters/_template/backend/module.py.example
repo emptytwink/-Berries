@@ -1,0 +1,23 @@
+"""Replace XX, slug, IDs, text and asset names before installing this module."""
+from app.chapter_contract import ChapterModule
+from app.game_content import Chapter, Scene, Hotspot
+
+CHAPTER = ChapterModule(
+    slug="chapter-slug",
+    number=int("XX"),
+    previous="previous-slug",
+    locations="Название локации",
+    chapter=Chapter(
+        id="stable-chapter-id", story="Убийство на Ривьере",
+        title="Название главы", description="Описание", published=False,
+        wait_seconds=0, rewards=[0, 0, 0],
+        items={}, notes={"note-id": "Текст заметки"},
+        scenes=[Scene(
+            id="scene-id", title="Локация", image="/chapters/chXX/scene.webp",
+            objects=[Hotspot(id="object-id", label="Осмотреть", rect=(.2,.2,.2,.2),
+                             kind="inspect", grants=["n:note-id"])],
+        )],
+        puzzles=[], finish=["f:object-id"],
+        star_requirements=[["f:object-id"], ["f:object-id"], ["f:object-id"]],
+    ),
+)

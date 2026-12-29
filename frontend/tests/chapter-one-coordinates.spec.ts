@@ -91,7 +91,7 @@ for(const size of [{width:390,height:844},{width:834,height:1194}]) {
       await menuItem(page,'Тестовый режим');await click('Ускорить ожидание')
       await expect(page.getByRole('button',{name:'Отправиться на виллу'})).toBeVisible()
       await page.getByRole('button',{name:'Отправиться на виллу'}).click()
-      await expect(dialog.getByRole('heading',{name:'Путь на виллу'})).toBeVisible()
+      await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-label','Сцена: Вход на виллу')
     })
   })
 }

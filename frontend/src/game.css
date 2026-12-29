@@ -385,3 +385,18 @@
 }
 .is-playing .game-toast {pointer-events:none}
 .is-playing .game-toast button {pointer-events:auto}
+.scene-list-atlas > div {
+  display: grid;
+  gap: .5rem;
+  margin-bottom: 1rem;
+}
+.scene-list-atlas button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.scene-list-atlas .game-plain {
+  display: flex;
+  gap: .6rem;
+  align-items: center;
+  text-align: left;
+}

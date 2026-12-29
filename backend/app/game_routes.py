@@ -4,12 +4,12 @@ import time
 from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
-from .game_content import Chapter, CHAPTERS
+from .game_content import Chapter, BELMOR_DRAFT_MAP
+from .chapter_registry import chapters
 from .game_engine import (validate_chapter, content, initial, view, act, reconcile,
                           meets, grant, finish_object, find_scene, find_object, puzzle_for, update_waits)
 from .models import GameProgress, GameContent
 from .services import locked_user, fail, audit
-from .game_content import BELMOR_DRAFT_MAP
 
 class Action(BaseModel):
     model_config=ConfigDict(extra="forbid")
@@ -27,7 +27,7 @@ class TestAction(BaseModel):
     version: int = Field(ge=0)
 
 def install_game(app,current,mutation,admin,admin_write,writing):
-    for chapter in CHAPTERS.values(): validate_chapter(chapter)
+    for spec in chapters().values(): validate_chapter(spec.chapter,spec)
     def access(user,sandbox):
         if sandbox and not user["admin"]: fail("Доступ запрещён",403)
     def row_for(db,user,ch,sandbox):
@@ -42,37 +42,55 @@ def install_game(app,current,mutation,admin,admin_write,writing):
         if row.version!=version: fail("Прогресс изменился на другом устройстве. Обнови сцену.",409)
     def save(row,st):
         row.state=st;row.version+=1
-    def playable(ch,user):
-        if not ch.published and not user["admin"]: fail("История пока недоступна",404)
-    def villa_unlocked(db,user,sandbox):
-        first=content(db,"belmor")
+    def unlocked(db,slug,user,sandbox,seen=None):
+        spec=chapters().get(slug)
+        if not spec or (spec.admin_only and not user["admin"]): return False
+        ch=content(db,slug)
+        if not ch.published and not (sandbox and user["admin"]): return False
+        if spec.previous is None: return True
+        seen=set() if seen is None else seen
+        if slug in seen: return False
+        seen.add(slug)
+        previous=chapters().get(spec.previous)
+        if not previous or previous.number!=spec.number-1 or not unlocked(db,spec.previous,user,sandbox,seen):
+            return False
+        first=content(db,spec.previous)
         row=db.scalar(select(GameProgress).where(GameProgress.user_id==user["id"],
             GameProgress.chapter==first.id,GameProgress.sandbox==sandbox))
-        return bool(row and row.state.get("started_at") is not None
-                    and meets(first.finish,row.state)
-                    and time.time()>=row.state["started_at"]+first.wait_seconds)
+        if not row or row.state.get("started_at") is None: return False
+        state=deepcopy(row.state)
+        update_waits(first,state)
+        return bool(meets(first.finish,state) and meets(previous.transition_requires,state)
+                    and time.time()>=state["started_at"]+first.wait_seconds)
     def check_route(db,slug,user,sandbox):
-        if slug=="villa" and not villa_unlocked(db,user,sandbox):
-            fail("Глава откроется после завершения первой главы и ожидания.",403)
+        if slug not in chapters(): fail("История не найдена",404)
+        if not unlocked(db,slug,user,sandbox):
+            fail("Глава пока недоступна. Заверши предыдущую главу и дождись продолжения.",403)
     def present(db,ch,st,version,sandbox,user):
         data=view(ch,st,version,sandbox)
-        first=content(db,"belmor");second=content(db,"villa")
-        unlocked=second.published and villa_unlocked(db,user,sandbox)
-        data["chapter_route"]=[
-            {"number":1,"slug":"belmor","title":first.title,"locations":"Купе, вокзал, отель, номер","playable":True}]
-        if unlocked or sandbox:
-            data["chapter_route"].append({"number":2,"slug":"villa","title":second.title,"locations":"Вилла, галерея",
-                                          "playable":unlocked})
+        route=[]
+        for spec in chapters().values():
+            available=unlocked(db,spec.slug,user,sandbox)
+            if available or sandbox:
+                entry=content(db,spec.slug)
+                route.append({"number":spec.number,"slug":spec.slug,"title":entry.title,
+                              "locations":spec.locations,"playable":available})
+        data["chapter_route"]=route
+        next_spec=next((s for s in chapters().values() if s.previous and
+                        chapters().get(s.previous) and chapters()[s.previous].chapter.id==ch.id),None)
+        data["next_chapter"]=next((r for r in route if next_spec and r.get("slug")==next_spec.slug
+                                   and r["playable"]),None)
         if sandbox:
-            data["chapter_route"].extend({"number":i+2,"title":title,"locations":locations,"playable":False}
-                for i,(title,locations) in enumerate(BELMOR_DRAFT_MAP) if i>0)
+            occupied={s.number for s in chapters().values()}
+            route.extend({"number":i+2,"title":title,"locations":locations,"playable":False}
+                for i,(title,locations) in enumerate(BELMOR_DRAFT_MAP) if i>0 and i+2 not in occupied)
         return data
 
     @app.get("/api/v1/game/{slug}")
     def get_game(slug:str,sandbox:bool=False,user=Depends(current)):
         access(user,sandbox)
         with writing() as db:
-            ch=content(db,slug);playable(ch,user);check_route(db,slug,user,sandbox)
+            check_route(db,slug,user,sandbox);ch=content(db,slug)
             row=row_for(db,user,ch,sandbox)
             st=deepcopy(row.state)
             if update_waits(ch,st):
@@ -83,7 +101,7 @@ def install_game(app,current,mutation,admin,admin_write,writing):
     def game_action(slug:str,data:Action,sandbox:bool=False,user=Depends(mutation)):
         access(user,sandbox)
         with writing() as db:
-            ch=content(db,slug);playable(ch,user);check_route(db,slug,user,sandbox)
+            check_route(db,slug,user,sandbox);ch=content(db,slug)
             row=row_for(db,user,ch,sandbox);version_check(row,data.version)
             st=deepcopy(row.state)
             update_waits(ch,st)
@@ -99,10 +117,10 @@ def install_game(app,current,mutation,admin,admin_write,writing):
 
     @app.put("/api/v1/admin/game/{slug}")
     def put_content(slug:str,ch:Chapter,user=Depends(admin_write)):
-        base=CHAPTERS.get(slug)
-        if not base: fail("История не найдена",404)
-        if ch.id!=base.id: fail("Нельзя менять идентификатор главы")
-        try: validate_chapter(ch)
+        spec=chapters().get(slug)
+        if not spec: fail("История не найдена",404)
+        if ch.id!=spec.chapter.id: fail("Нельзя менять идентификатор главы")
+        try: validate_chapter(ch,spec)
         except ValueError as e: fail(str(e))
         with writing() as db:
             if not str(db.bind.url).startswith("sqlite"):
@@ -158,4 +176,4 @@ def install_game(app,current,mutation,admin,admin_write,writing):
                 st["scene"]=target.id;st["active"]=None;st["focus"]=None
                 st["visited"]=sorted(set(st["visited"])|{target.id});st["started"]=True
             reconcile(db,ch,st,user["id"],True);save(row,st)
-            return {"game":view(ch,st,row.version,True),"message":"Тестовый прогресс обновлён"}
+            return {"game":present(db,ch,st,row.version,True,user),"message":"Тестовый прогресс обновлён"}

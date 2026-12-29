@@ -41,8 +41,46 @@ def reach_finish(v):
     v.click("villa-gallery-fall")
     v.click("villa-inspector");v.ok("talk","villa-inspector",choice="report")
     v.click("villa-folder");v.click("villa-note");v.click("villa-mark")
+    assert v.game["guide"]["target"]=="villa-gallery-corridor"
+    v.click("villa-gallery-corridor")
+    assert v.game["guide"]["target"]=="villa-corridor-hall"
+    v.click("villa-corridor-hall")
+    v.click("villa-archive")
+    assert "answer" not in v.game["active"]["puzzle"]
+    assert v.action("solve","villa-archive",answer=["48","40","R-12"]).status_code==400
+    v.ok("solve","villa-archive",answer=["60","40","R-12"])
+    v.click("villa-hall-corridor");v.click("villa-corridor-gallery")
+    v.click("villa-filecheck")
+    assert v.action("solve","villa-filecheck",answer=["G-4","21:56","16","После объявления готовности"]).status_code==400
+    v.ok("solve","villa-filecheck",answer=["G-4","21:28","16","После объявления готовности"])
     v.click("villa-delorme");v.ok("talk","villa-delorme",choice="alibi")
+    assert v.action("interact","villa-hand",item="v-note").status_code==403
+    v.click("villa-alibi")
+    assert v.action("solve","villa-alibi",answer=["21:42","21:52","21:47 — Делорм в галерее","Делорм вызвал падение"]).status_code==400
+    v.ok("solve","villa-alibi",answer=[
+        "21:42","21:52","21:47 — Делорм в галерее","Присутствие не доказывает причину падения"])
     v.click("villa-hand",item="v-note")
+
+def test_villa_content_upgrade_and_existing_completion():
+    from app.villa_content import build_villa, upgrade_villa
+    from app.game_engine import current_guide, initial, validate_chapter
+    base=build_villa()
+    old=base.model_copy(deep=True)
+    old.exploration_version=0
+    added={"villa-archive","villa-filecheck","villa-alibi"}
+    for scene in old.scenes: scene.objects=[o for o in scene.objects if o.id not in added]
+    old.puzzles=[p for p in old.puzzles if p.id not in {"villa-archive-puzzle","villa-file-puzzle","villa-alibi-puzzle"}]
+    old.guides=[g for g in old.guides if g.id not in {"v-archive","v-file","v-alibi"}]
+    old.tasks=[t for t in old.tasks if t.id!="v-archive"]
+    old.notes["custom-note"]="Сохранённая запись"
+    upgraded=upgrade_villa(old,base)
+    assert upgraded.notes["custom-note"]=="Сохранённая запись"
+    assert upgrade_villa(upgraded,base)==upgraded
+    validate_chapter(upgraded)
+    st=initial(upgraded)
+    st["tokens"]=["f:villa-invite","f:villa-morel","p:villa-plan-puzzle","f:villa-gallery-fall",
+                  "f:villa-inspector","f:villa-folder","f:villa-note","f:villa-mark","f:villa-delorme","f:villa-hand"]
+    assert current_guide(upgraded,st) is None
 
 def test_plan_topology_and_boundaries():
     plan=public_plan()

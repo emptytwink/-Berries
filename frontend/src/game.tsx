@@ -6,11 +6,9 @@ import { Modal } from './components'
 import { SceneViewer, SceneCrop, detailRect, portraitRect } from './game-scene'
 import { GameAtlas } from './game-atlas'
 import { PuzzleForm } from './game-puzzles'
-import { PlanPuzzle } from './game-plan'
-import { SeatingPuzzle, EvidencePuzzle } from './game-villa-puzzles'
+import { chapterUI, chapterPuzzle, firstChapterSlug } from './chapter-ui'
 import type { GameAction, GameObject, GameResult, GameState } from './game-types'
 import './game.css'
-import './game-villa.css'
 
 type Panel = 'inventory'|'notes'|'map'|'tasks'|'waits'|'test'|'menu'|'help'|'objects'|'settings'|'exit'|'item'|null
 const formatTime=(seconds:number)=>{
@@ -21,7 +19,7 @@ const itemIcons={ticket:Ticket,key:KeyRound,paper:Newspaper,case:BriefcaseBusine
 const portraitMedia='(max-width: 1000px) and (orientation: portrait)'
 export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:()=>void;onWallet:()=>void}) {
   const slugKey='game-chapter-'+(sandbox?'test':'player')
-  const [slug,setSlug]=useState(()=>sessionStorage.getItem(slugKey)==='villa'?'villa':'belmor')
+  const [slug,setSlug]=useState(()=>{const saved=sessionStorage.getItem(slugKey);return saved&&chapterUI(saved)?saved:firstChapterSlug()})
   const [portrait,setPortrait]=useState(()=>window.matchMedia(portraitMedia).matches)
   useEffect(()=>{
     const media=window.matchMedia(portraitMedia),change=()=>setPortrait(media.matches)
@@ -48,8 +46,9 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
   const returnFocus=useRef<string|null>(null)
   const suffix=sandbox?'?sandbox=true':''
   const accept=useCallback((g:GameState)=>{
-    if(lastWaits.current?.includes('receipt')&&!g.waits.some(w=>w.id==='receipt')&&g.notes.some(n=>n.id==='receipt-ready'))
-      setNotice('Лоран нашёл квитанцию. Запись добавлена в блокнот.')
+    const receipt=chapterUI(g.chapter.slug)?.receipt
+    if(receipt&&lastWaits.current?.includes(receipt.wait)&&!g.waits.some(w=>w.id===receipt.wait)&&g.notes.some(n=>n.id===receipt.readyNote))
+      setNotice(receipt.notice)
     lastWaits.current=g.waits.map(w=>w.id)
     offset.current=g.server_now-Date.now()/1000;setClock(Date.now()/1000);setGame(g)
   },[])
@@ -61,7 +60,7 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
       accept(g)
       if(!opened.current){opened.current=true;setPlaying(g.started)}
     }).catch(e=>{
-      if(slug==='villa'){sessionStorage.removeItem(slugKey);setSlug('belmor');return}
+      if(slug!==firstChapterSlug()&&e.message?.includes('недоступна')){sessionStorage.removeItem(slugKey);setSlug(firstChapterSlug());return}
       setError(e instanceof TypeError?'Нет связи с сервером. Проверь соединение и повтори попытку.':e.message)
     })
   },[sandbox,accept,suffix,slug,slugKey])
@@ -139,8 +138,9 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
     setHint('');setError('')
     const r=await action({kind:'interact',target:o.id,item:o.uses||selected})
     if(r){setDetail(null);setUseObject(null)
-      if(o.id==='villa-hand'&&r.game.ends_at){setChapterComplete(true);setNotice('');return}
-      if(['envelope','roomletter','secret','villa-note'].includes(o.id))setReading({name:o.label,text:o.detail_text||r.message})
+      const ui=chapterUI(r.game.chapter.slug)
+      if(o.id===ui?.completion?.object&&r.game.finished){setChapterComplete(true);setNotice('');return}
+      if(ui?.readingObjects?.includes(o.id))setReading({name:o.label,text:o.detail_text||r.message})
       else if(r.message)setNotice(r.message)
       if(o.kind==='travel'||o.kind==='focus')setNotice('')
       if(o.kind==='travel'){setSelected('');setGuideHint('')}}
@@ -176,27 +176,28 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
   if(!game)return <div className="game-shell"><button className="game-plain" onClick={onExit}><ArrowLeft size={18}/> В ЛавBerries</button>
     <p role={error?'alert':'status'}>{error||'Открываем дело…'}</p>{error&&<button onClick={reload}>Повторить</button>}</div>
   const active=playing?game.active:null
-  const villa=game.chapter.slug==='villa'
+  const ui=chapterUI(game.chapter.slug)
+  const PuzzleComponent=active?.type==='puzzle'?chapterPuzzle(game.chapter.slug,active.puzzle.kind):undefined
   async function solve(answer:string|string[]) {
     if(active?.type!=='puzzle')return
     const r=await action({kind:'solve',target:active.id,answer})
     if(r){setHint('');setSelected('')
       sessionStorage.removeItem('game-puzzle:'+game!.chapter.id+':'+active.id)
-      if(active.puzzle.id==='cipher')setFinalNote(r.game.notes.find(n=>n.id==='final')?.text||'')
+      if(active.puzzle.id===ui?.finalPuzzle?.id)setFinalNote(r.game.notes.find(n=>n.id===ui.finalPuzzle?.note)?.text||'')
       else setNotice(r.message)}
   }
   const item=game.items.find(i=>i.id===selected)
-  const goal=villa&&ready?'Расследование главы завершено. Следующая глава готовится.'
-    :game.departed?'Первая глава завершена. Можно отправиться на виллу.'
-    :ready?'Пора отправляться на виллу.'
-    :game.guide?.goal||(game.ends_at?(villa?'Инспектор проверяет старую опись. Можно продолжить осмотр.':'Дождись ужина на вилле. Можно остаться в любой локации.')
+  const goal=game.departed&&ui?.departedGoal?ui.departedGoal
+    :ready?(ui?.readyGoal||'Глава завершена.')
+    :game.guide?.goal||(game.ends_at?(ui?.waitingGoal||'Можно продолжить осмотр.')
       :'Продолжи расследование в доступных локациях.')
-  const chronology=game.scene.objects.find(o=>o.id==='chronology'&&o.available&&!o.done)
-  const receipt=game.notes.find(n=>n.id==='secret')
+  const shortcut=ui?.guideShortcut
+  const chronology=game.scene.objects.find(o=>o.id===shortcut?.object&&o.available&&!o.done)
+  const receipt=game.notes.find(n=>n.id===ui?.receipt?.note)
   const readReceipt=()=>{
     if(!receipt)return
     setReadingFromNotes(false)
-    setReading({name:'Карман чемодана',text:receipt.text})
+    setReading({name:ui?.receipt?.name||'Запись',text:receipt.text})
   }
   const useItem=game.items.find(i=>i.id===useObject?.uses)
   const focusArt=(o:GameObject)=>{
@@ -213,20 +214,22 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
   const itemArt:Record<string,string> = Object.fromEntries(
     ['ticket','key','paper','case','envelope','glass','tag','invitation'].map(id=>[id,'/game-item-'+id+'-v1.webp'])
   )
-  itemArt['v-note']='/game-villa-note.webp'
-  const noteSource:Record<string,string>={envelope:'envelope',cipher:'invitation'}
-  return <div className={'game-shell'+(playing?' is-playing':'')+(reduced?' game-reduced':'')}>
+  Object.assign(itemArt,ui?.itemArt)
+  const noteSource=ui?.noteSources||{}
+  const next=game.next_chapter
+  const cover=ui?.cover||{landscape:game.scene.image,portrait:game.scene.portrait_image||undefined,alt:game.scene.title}
+  return <div className={'game-shell chapter-ch'+String(game.chapter.number||1).padStart(2,'0')+(playing?' is-playing':'')+(reduced?' game-reduced':'')}>
     {!playing&&
     <header className="game-header">
       <button className="game-back" aria-label={playing?'Главы':'ЛавBerries'} onClick={()=>playing?setPlaying(false):onExit()}><ArrowLeft size={20}/><span>{playing?'Главы':'ЛавBerries'}</span></button>
-      <div className="game-header-title"><b>Тайны Белки</b><span>{villa?'Глава II':'Убийство на Ривьере'}</span></div>
+      <div className="game-header-title"><b>Тайны Белки</b><span>{ui?.header||game.chapter.title}</span></div>
       {sandbox&&<button className="game-plain test-control" onClick={()=>setPanel('test')}>Тест</button>}
     </header>}
     {error&&!playing&&<div className="game-error" role="alert">{error} <button onClick={()=>{setError('');reload()}}>Обновить</button></div>}
     {!playing ? <main className="chapter-cover">
       <div className="chapter-cover-art"><picture>
-        <source media="(max-width: 1000px) and (orientation: portrait)" srcSet={villa?'/game-villa-entrance-portrait.webp':'/game-train-portrait-v1.webp'}/>
-        <img src={villa?'/game-villa-entrance.webp':'/game-train.webp'} alt={villa?'Вход на виллу Верне':'Купе поезда на Французской Ривьере'}/>
+        {cover.portrait&&<source media="(max-width: 1000px) and (orientation: portrait)" srcSet={cover.portrait}/>}
+        <img src={cover.landscape} alt={cover.alt}/>
       </picture></div>
       <section className="chapter-cover-copy">
         <p className="chapter-kicker">Тайны Белки</p>
@@ -241,10 +244,10 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
         <div className="chapter-switcher" aria-label="Главы истории">
           {(game.chapter_route||[]).filter(c=>c.slug).map(c=><button key={c.number} className="game-plain"
             disabled={busy||!c.playable||c.slug===slug} onClick={()=>void switchChapter(c.slug!)}>
-            {c.number===1?'I':'II'} · {c.title}{!c.playable?' · Закрыта':''}
+            {c.number===1?'I':c.number===2?'II':c.number} · {c.title}{!c.playable?' · Закрыта':''}
           </button>)}
         </div>
-        {game.ends_at&&<p className="game-muted">{ready?'Глава завершена':'До ужина '+formatTime(remaining)}</p>}
+        {game.ends_at&&<p className="game-muted">{ready?'Глава завершена':(ui?.waitingLabel||'До продолжения')+' '+formatTime(remaining)}</p>}
       </section>
     </main> : <main className="game-play" onPointerDown={()=>setIdle(false)}>
       <SceneViewer key={game.scene.id+':'+(game.focus||'')} scene={game.scene} focus={game.focus}
@@ -260,6 +263,7 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
       {!game.focus&&<div className="scene-travel-actions">
         {game.scene.objects.filter(o=>o.kind==='travel'&&(portrait?o.portrait_hud:o.landscape_hud)).map(o=>
           <button key={o.id} className={'scene-travel-button'+(guideHint&&game.guide?.target===o.id?' travel-hint':'')}
+            data-travel-object={o.id}
             data-next-object={game.guide?.target===o.id?'true':undefined}
             onClick={()=>interact(o)} disabled={busy}><ArrowLeft size={17}/>{o.label}</button>)}
       </div>}
@@ -267,18 +271,18 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
         <div className="game-guidance">
           <div className="goal-copy">
             <p>{goal}</p>
-            {game.ends_at&&!ready&&<small role="timer" aria-label="Время ожидания"><Clock size={14}/> {villa?'До продолжения':'До ужина'} {formatTime(remaining)}</small>}
+            {game.ends_at&&!ready&&<small role="timer" aria-label="Время ожидания"><Clock size={14}/> {ui?.waitingLabel||'До продолжения'} {formatTime(remaining)}</small>}
             {game.guide?.waiting&&game.waits.map(w=><small key={w.id}><Clock size={14}/> {formatTime(w.ends_at-clock-offset.current)}</small>)}
             {guideHint&&guideHint!==goal&&<small role="status">{guideHint}</small>}
             {idle&&!guideHint&&<small>Нужна подсказка? Нажми знак вопроса.</small>}
           </div>
           {game.guide&&!game.guide.waiting&&<button className="hud-icon" aria-label="Подсказка к цели" disabled={busy} onClick={getGuideHint}><CircleHelp size={20}/></button>}
-          {!game.focus&&game.guide?.id==='chronology'&&chronology&&<button className="chronology-action"
-            disabled={busy} onClick={()=>interact(chronology)}>Восстановить хронологию</button>}
-          {ready&&!villa&&<button className="villa-depart" disabled={busy} onClick={async()=>{
+          {!game.focus&&shortcut&&game.guide?.id===shortcut.guide&&chronology&&<button className="chronology-action"
+            disabled={busy} onClick={()=>interact(chronology)}>{shortcut.label}</button>}
+          {ready&&next?.slug&&<button className="villa-depart" disabled={busy} onClick={async()=>{
             if(!game.departed){const r=await action({kind:'depart'});if(!r)return}
-            await switchChapter('villa')
-          }}><LogOut size={20}/><span>Отправиться на виллу</span></button>}
+            await switchChapter(next.slug!)
+          }}><LogOut size={20}/><span>{ui?.departLabel||'Следующая глава'}</span></button>}
         </div>
         <nav className="game-dock" aria-label="Инструменты расследования">
           <button aria-label="Инвентарь" onClick={()=>setPanel('inventory')}><Backpack size={22}/><span>{item?item.name:'Инвентарь'}</span></button>
@@ -286,52 +290,51 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
         </nav>
       </div>
     </main>}
-    {playing&&!active&&!panel&&notice&&<div className={'game-toast'+(villa?' villa-notice':'')} role="status">{notice}<button onClick={()=>setNotice('')} aria-label="Закрыть сообщение">×</button></div>}
+    {playing&&!active&&!panel&&notice&&<div className={'game-toast '+(ui?.themeClass||'')} role="status">{notice}<button onClick={()=>setNotice('')} aria-label="Закрыть сообщение">×</button></div>}
     {playing&&error&&!active&&!detail&&!panel&&<div className="game-toast game-toast-error" role="alert">{error}
       <button onClick={()=>{setError('');reload()}} aria-label="Закрыть ошибку">×</button></div>}
       {detail&&<Modal title={detail.label} onClose={()=>setDetail(null)}>
-      {detail.id==='villa-note'?<img className="document-art" src="/game-villa-note.webp" alt="Сложенная записка в папке"/>:
-        detail.id==='villa-folder'?<div className="villa-folder-opening"><SceneCrop {...focusArt(detail)} label={detail.label}/></div>:
+      {ui?.objectArt?.[detail.id]?<img className="document-art" src={ui.objectArt[detail.id]} alt={detail.label}/>:
+        ui?.folderOpening?.includes(detail.id)?<div className="villa-folder-opening"><SceneCrop {...focusArt(detail)} label={detail.label}/></div>:
         <SceneCrop {...focusArt(detail)} label={detail.label}/>}
       {detail.detail_text&&<p className="detail-caption">{detail.detail_text}</p>}
-      <button className="game-action" disabled={busy} onClick={()=>perform(detail)}>{detail.id==='envelope'?'Открыть конверт':detail.kind==='pick'?'Подобрать':detail.kind==='puzzle'?'Изучить журнал':'Осмотреть'}</button>
+      <button className="game-action" disabled={busy} onClick={()=>perform(detail)}>{ui?.objectLabels?.[detail.id]||(detail.kind==='pick'?'Подобрать':detail.kind==='puzzle'?'Изучить журнал':'Осмотреть')}</button>
       {error&&<p role="alert" className="game-error">{error}</p>}
     </Modal>}
     {reading&&<Modal title={reading.name} onClose={()=>{setReading(null);if(readingFromNotes)setPanel('notes');setReadingFromNotes(false)}}>
-      {reading.name==='Записка под клапаном'&&<img className="document-art" src="/game-villa-note.webp" alt="Записка Верне"/>}
+      {ui?.readingArt?.[reading.name]&&<img className="document-art" src={ui.readingArt[reading.name]} alt={reading.name}/>}
       <article className="letter-paper"><p>{reading.text}</p><small>Запись сохранена в блокноте</small></article>
-      {reading.name==='Карман чемодана'&&chronology&&<button className="game-action" disabled={busy} onClick={()=>{
+      {reading.name===ui?.receipt?.name&&chronology&&<button className="game-action" disabled={busy} onClick={()=>{
         setReading(null);setReadingFromNotes(false);setPanel(null);void interact(chronology)
-      }}>Восстановить хронологию</button>}
-      <button className="game-action" onClick={()=>{setReading(null);if(readingFromNotes)setPanel('notes');setReadingFromNotes(false)}}>{readingFromNotes?'К блокноту':reading.name==='Карман чемодана'?'Убрать квитанцию':'Убрать письмо'}</button>
+      }}>{shortcut?.label||'Продолжить'}</button>}
+      <button className="game-action" onClick={()=>{setReading(null);if(readingFromNotes)setPanel('notes');setReadingFromNotes(false)}}>{readingFromNotes?'К блокноту':reading.name===ui?.receipt?.name?'Убрать квитанцию':'Убрать письмо'}</button>
     </Modal>}
     {useObject&&useItem&&<Modal title={useObject.label} onClose={()=>setUseObject(null)}>
-      {useObject.id==='villa-hand'?<img className="document-art" src="/game-villa-note.webp" alt="Записка Верне"/>:
+      {ui?.objectArt?.[useObject.id]?<img className="document-art" src={ui.objectArt[useObject.id]} alt={useObject.label}/>:
         <SceneCrop {...focusArt(useObject)} label={useObject.label}/>}
       <p>Подходящий предмет найден. Применить «{useItem.name}»?</p>
       <button className="game-action" disabled={busy} onClick={()=>perform(useObject)}>Применить · {useItem.name}</button>
       {error&&<p role="alert" className="game-error">{error}</p>}
     </Modal>}
     {active?.type==='puzzle'&&!panel&&!reading&&<Modal title={active.puzzle.title} onClose={closeActive}>
-      {active.puzzle.kind==='plan'&&active.puzzle.plan
-        ?<PlanPuzzle key={active.id} plan={active.puzzle.plan} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
-        :active.puzzle.kind==='seating'?<SeatingPuzzle key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve}/>
-        :active.puzzle.kind==='evidence'?<EvidencePuzzle key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
-        :<PuzzleForm key={active.id} puzzle={active.puzzle} busy={busy} draftKey={'game-puzzle:'+game.chapter.id+':'+active.id} onSolve={solve}/>}
+      {PuzzleComponent?<PuzzleComponent key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
+        :['order','code','choice','match','cipher','photo','timetable'].includes(active.puzzle.kind)
+          ?<PuzzleForm key={active.id} puzzle={active.puzzle} busy={busy} draftKey={'game-puzzle:'+game.chapter.id+':'+active.id} onSolve={solve}/>
+          :<p role="alert">Этот тип головоломки недоступен.</p>}
       <button className="game-plain" disabled={busy} onClick={async()=>{const r=await action({kind:'hint',target:active.id});if(r)setHint(r.message)}}>Получить подсказку</button>
-      {active.id==='chronology'&&receipt&&<button className="game-plain" onClick={readReceipt}>Открыть квитанцию</button>}
-      {game.notes.length>0&&active.id!=='chronology'&&<button className="game-plain" onClick={()=>setPanel('notes')}>Сверить блокнот</button>}
+      {active.id===ui?.receipt?.puzzle&&receipt&&<button className="game-plain" onClick={readReceipt}>Открыть квитанцию</button>}
+      {game.notes.length>0&&active.id!==ui?.receipt?.puzzle&&<button className="game-plain" onClick={()=>setPanel('notes')}>Сверить блокнот</button>}
       {hint&&<p className="hint-note" role="status">{hint}</p>}{error&&<p className="game-error" role="alert">{error}</p>}
       {sandbox&&<button className="game-plain" onClick={()=>debug('solve')}>Решить в тесте</button>}
     </Modal>}
     {active?.type==='talk'&&!panel&&!reading&&<Modal title={active.title} onClose={closeActive}>
-        <div className="dialogue-portrait">{['villa-inspector','villa-delorme'].includes(active.id)
-          ?<img className="character-art" src={'/game-'+active.id+'.webp'} alt={active.title}/>
+        <div className="dialogue-portrait">{ui?.dialogueArt?.[active.id]
+          ?<img className="character-art" src={ui.dialogueArt[active.id]} alt={active.title}/>
           :<SceneCrop image={game.scene.portrait_image&&window.matchMedia('(max-width: 1000px) and (orientation: portrait)').matches?game.scene.portrait_image:game.scene.image}
           rect={portraitRect((window.matchMedia('(max-width: 1000px) and (orientation: portrait)').matches?game.scene.objects.find(o=>o.id===active.id)?.portrait_rect:null)||game.scene.objects.find(o=>o.id===active.id)?.rect||[0,0,1,1])} label={active.title}/>}</div>
       <p className="dialogue-prompt">О чём спросишь?</p>{active.choices.map(c=><button className="dialogue-choice" key={c.id} onClick={async()=>{
         const r=await action({kind:'talk',target:active.id,choice:c.id})
-        if(r)setReply({name:active.id==='klara'?'Клара Вальмон':active.id==='laurent'?'Лоран':active.title,text:r.message})
+        if(r)setReply({name:ui?.dialogueNames?.[active.id]||active.title,text:r.message})
       }}>{c.text}</button>)}
       {error&&<p role="alert" className="game-error">{error}</p>}
     </Modal>}
@@ -342,9 +345,9 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
     {finalNote&&<Modal title="Записка Верне" onClose={()=>setFinalNote('')}>
       <p className="notebook-entry">{finalNote}</p><button className="game-action" onClick={()=>setFinalNote('')}>Убрать в блокнот</button>
     </Modal>}
-    {chapterComplete&&<Modal title="Глава II завершена" onClose={()=>setChapterComplete(false)}>
-      <div className="villa-completion"><span>Ужин без хозяина</span>
-        <p>Инспектор получил записку Верне и проверит старую опись. Пока можешь вернуться в холл и завершить дополнительные задачи.</p>
+    {chapterComplete&&<Modal title={ui?.completion?.title||'Глава завершена'} onClose={()=>setChapterComplete(false)}>
+      <div className="villa-completion"><span>{ui?.completion?.heading||game.chapter.title}</span>
+        <p>{ui?.completion?.text}</p>
         <p>Получено звёзд · {game.stars.length} из 3</p>
       </div>
       <button className="game-action" onClick={()=>setChapterComplete(false)}>Продолжить осмотр</button>
@@ -368,14 +371,14 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
     </Modal>}
     {panel==='notes'&&<Modal title="Блокнот расследования" onClose={()=>setPanel(null)}>
       {game.notes.length?game.notes.map(n=><article className="notebook-entry" key={n.id}>
-        <small>{['laurent','klara','station'].includes(n.id)?'Персонажи':['route','cipher','lock','final','register','secret'].includes(n.id)?'Документы':'Наблюдения'}</small>
+        <small>{ui?.noteCategories?.[n.id]||'Наблюдения'}</small>
         <p>{n.text}</p>
         {game.items.some(i=>i.id===noteSource[n.id])&&<button className="game-plain" onClick={()=>{
           const source=game.items.find(i=>i.id===noteSource[n.id])!
           setPanel(null);setReadingFromNotes(true);setReading({name:source.name,text:source.description})
         }}>Открыть источник</button>}</article>):<p>Новые улики появятся здесь.</p>}
     </Modal>}
-      {panel==='map'&&<Modal title={villa?'Карта виллы':'Карта Бельмора'} className="game-atlas-dialog" onClose={()=>setPanel(null)}>
+      {panel==='map'&&<Modal title={ui?.mapTitle||'Карта главы'} className="game-atlas-dialog" onClose={()=>setPanel(null)}>
         <GameAtlas game={game} busy={busy} onEnter={id=>void enter(id)} onChapter={id=>void switchChapter(id)}/>
     </Modal>}
     {panel==='tasks'&&<Modal title="Задания" onClose={()=>setPanel(null)}>

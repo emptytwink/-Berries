@@ -200,7 +200,7 @@ export function SceneViewer({scene,focus,guideTarget,nextTarget,onObject,busy,on
           onLoad={e=>{const i=e.currentTarget;if(i.naturalHeight)setRatio(i.naturalWidth/i.naturalHeight)}}
           style={{width:100/cw+'%',height:100/ch+'%',left:-100*cx/cw+'%',top:-100*cy/ch+'%'}}/>
         {frame&&!focus&&scene.objects.filter(o=>o.done&&['inspect','pick','puzzle'].includes(o.kind)
-          &&!(o.id==='villa-folder'&&scene.objects.some(n=>n.id==='villa-note'&&n.done))).map(o=>{
+          &&o.show_found!==false).map(o=>{
           const [x,y,w,h]=rectFor(o)
           return <span key={o.id} className="scene-found-mark" aria-hidden="true"
             style={{left:(x+w)*100+'%',top:(y+h*.2)*100+'%'}}>✓</span>

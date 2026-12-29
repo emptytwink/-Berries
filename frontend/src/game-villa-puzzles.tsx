@@ -94,3 +94,49 @@ export function EvidencePuzzle({puzzle,busy,onSolve,onEdit}:{puzzle:GamePuzzle;b
       onClick={()=>onSolve(two?[row,support,quote]:[row,quote])}>Проверить улику</button>
   </div>
 }
+
+export function DeductionPuzzle({puzzle,busy,onSolve,onEdit}:{puzzle:GamePuzzle;busy:boolean;onSolve:(v:string[])=>void;onEdit:()=>void}) {
+  const questions=puzzle.questions||[]
+  const [answers,setAnswers]=useState<string[]>(()=>questions.map(()=>''))
+  const [step,setStep]=useState(0),[sourcesOpen,setSourcesOpen]=useState(true)
+  const question=questions[step]
+  if(!question)return null
+  const valid=(i:number)=>questions[i].input==='time'?/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(answers[i])
+    :questions[i].input==='number'?/^[0-9]+$/.test(answers[i]):!!answers[i]
+  function choose(value:string) {
+    setAnswers(old=>old.map((a,i)=>i===step?value:a))
+    onEdit()
+  }
+  function move(index:number) {
+    setStep(index);setSourcesOpen(false)
+  }
+  return <div className="deduction-game">
+    <p>{puzzle.prompt}</p>
+    <details className="deduction-sources" open={sourcesOpen} onToggle={e=>setSourcesOpen(e.currentTarget.open)}>
+      <summary>Материалы дела</summary>
+      <div className="deduction-paper">{puzzle.sources?.map((source,i)=><p key={i}>{source}</p>)}</div>
+    </details>
+    <nav className="deduction-steps" aria-label="Вопросы проверки">
+      {questions.map((q,i)=><button type="button" key={q.text} aria-label={'Вопрос '+(i+1)}
+        aria-current={step===i?'step':undefined} onClick={()=>move(i)}>{i+1}{answers[i]?' ✓':''}</button>)}
+    </nav>
+    <fieldset className="deduction-question">
+      <legend>{step+1}. {question.text}</legend>
+      {question.input==='number'||question.input==='time'
+        ?<input className="deduction-input" aria-label={question.text} type={question.input==='time'?'time':'text'}
+          inputMode={question.input==='number'?'numeric':undefined} maxLength={question.input==='number'?4:undefined}
+          value={answers[step]} onChange={e=>choose(e.target.value)}/>
+        :question.options.map(option=><label key={option} className={answers[step]===option?'chosen':''}>
+        <input type="radio" name={'deduction-'+step} checked={answers[step]===option} onChange={()=>choose(option)}/>
+        <span>{option}</span>
+      </label>)}
+    </fieldset>
+    <div className="deduction-actions">
+      {step>0&&<button type="button" className="game-plain" onClick={()=>move(step-1)}>Назад</button>}
+      {step<questions.length-1
+        ?<button type="button" className="game-action" disabled={!valid(step)} onClick={()=>move(step+1)}>Дальше</button>
+        :<button type="button" className="game-action" disabled={busy||questions.some((_,i)=>!valid(i))}
+          onClick={()=>onSolve(answers)}>Проверить выводы</button>}
+    </div>
+  </div>
+}

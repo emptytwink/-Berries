@@ -1,6 +1,6 @@
 """Private, data-driven content for the first Belmore chapter."""
 from typing import Annotated, Literal
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -61,9 +61,14 @@ class PlanData(Strict):
     openings: list[tuple[int,int,int]]
     labels: list[str]
 
+class DeductionQuestion(Strict):
+    text: str
+    input: Literal["choice","number","time"] = "choice"
+    options: list[str] = Field(default=[],max_length=6)
+
 class Puzzle(Strict):
     id: str
-    kind: Literal["order","code","choice","match","cipher","photo","timetable","plan","seating","evidence"]
+    kind: str = Field(pattern=r"^[a-z][a-z0-9-]*$", max_length=48)
     title: str
     prompt: str
     options: list[str] = []
@@ -71,12 +76,15 @@ class Puzzle(Strict):
     evidence: list[str] = []
     supporting_record: bool = False
     testimony: str = ""
+    sources: list[str] = []
+    questions: list[DeductionQuestion] = []
     answer: str | list[str]
     hints: list[str]
     error_message: str = "Пока не сходится. Проверь улики и попробуй ещё раз."
     image: str = ""
     image_rect: tuple[float,float,float,float] | None = None
     plan: PlanData | None = None
+    config: dict[str, JsonValue] = Field(default_factory=dict)
     @model_validator(mode="after")
     def image_bounds(self):
         if self.image_rect:
@@ -112,6 +120,7 @@ class GuideStep(Strict):
     done: list[str]
     requires: list[str] = []
     optional: bool = False
+    unless: list[str] = []
 
 class Chapter(Strict):
     id: str
@@ -498,9 +507,6 @@ def upgrade_exploration(ch):
     ch.exploration_version=2
     return ch
 
-# Register another validated chapter here without changing the engine.
-CHAPTERS = {"belmor": CONTENT}
-
 # Author's proposed continuation. Only the authenticated sandbox receives this outline.
 # These entries are not playable chapters and do not affect progress or rewards.
 BELMOR_DRAFT_MAP = [
@@ -586,25 +592,24 @@ SCENE_VISUALS.update({
     "villa-hall": {
         "portrait":"/game-villa-hall-portrait.webp",
         "landscape_rects":{"villa-morel":(.11,.23,.13,.56),"villa-plan":(.37,.73,.43,.18),
-            "villa-seating":(.50,.45,.04,.05),"villa-log":(.30,.69,.07,.08),"villa-hall-corridor":(.80,.17,.17,.39)},
+            "villa-seating":(.50,.45,.04,.05),"villa-log":(.30,.69,.07,.08),"villa-archive":(.42,.78,.10,.08),"villa-hall-corridor":(.80,.17,.17,.39)},
         "portrait_rects":{"villa-morel":(.20,.24,.15,.34),"villa-plan":(.24,.64,.54,.11),
-            "villa-seating":(.74,.62,.09,.07),"villa-log":(.04,.63,.13,.07),"villa-hall-corridor":(.79,.14,.20,.33)}},
+            "villa-seating":(.74,.62,.09,.07),"villa-log":(.04,.63,.13,.07),"villa-archive":(.26,.66,.16,.07),"villa-hall-corridor":(.79,.14,.20,.33)}},
     "villa-corridor": {
         "portrait":"/game-villa-corridor-portrait.webp",
         "landscape_rects":{"villa-corridor-hall":(.01,.04,.18,.84),"villa-corridor-gallery":(.70,.25,.14,.35)},
         "portrait_rects":{"villa-corridor-hall":(.02,.16,.15,.67),"villa-corridor-gallery":(.44,.25,.32,.36)}},
     "villa-gallery": {
-        "portrait":"/game-villa-gallery-portrait.webp",
+        "image":"/game-villa-gallery-v2.webp","portrait":"/game-villa-gallery-portrait-v2.webp",
         "landscape_hud":{"villa-gallery-corridor"},"portrait_hud":{"villa-gallery-corridor"},
-        "landscape_rects":{"villa-gallery-fall":(.00,.48,.21,.29),"villa-inspector":(.43,.17,.10,.29),
-            "villa-delorme":(.43,.17,.10,.29),"villa-hand":(.43,.17,.10,.29),
+        "landscape_rects":{"villa-gallery-fall":(.00,.48,.21,.29),"villa-inspector":(.42,.16,.085,.40),
+            "villa-delorme":(.42,.16,.085,.40),"villa-hand":(.42,.16,.085,.40),
             "villa-folder":(.48,.61,.24,.14),"villa-note":(.59,.64,.08,.08),
-            "villa-mark":(.81,.06,.17,.27),"villa-gallery-corridor":(.43,.17,.10,.29)},
-        "portrait_rects":{"villa-gallery-fall":(.02,.69,.34,.12),"villa-inspector":(.90,.18,.10,.29),
-            "villa-delorme":(.90,.18,.10,.29),"villa-hand":(.90,.18,.10,.29),
+            "villa-mark":(.81,.06,.17,.27),"villa-filecheck":(.48,.61,.24,.14),
+            "villa-alibi":(.30,.60,.09,.08),"villa-gallery-corridor":(.43,.17,.10,.29)},
+        "portrait_rects":{"villa-gallery-fall":(.02,.69,.34,.12),"villa-inspector":(.045,.20,.20,.435),
+            "villa-delorme":(.045,.20,.20,.435),"villa-hand":(.045,.20,.20,.435),
             "villa-folder":(.41,.51,.34,.08),"villa-note":(.62,.53,.08,.05),
-            "villa-mark":(.48,.31,.23,.10),"villa-gallery-corridor":(.90,.18,.10,.29)}}
+            "villa-mark":(.48,.31,.23,.10),"villa-filecheck":(.41,.51,.34,.08),
+            "villa-alibi":(.78,.52,.12,.07),"villa-gallery-corridor":(.90,.18,.10,.29)}}
 })
-
-from .villa_content import build_villa
-CHAPTERS["villa"] = build_villa()

@@ -1,0 +1,13 @@
+import type { ChapterUI } from '../../chapter-ui'
+import './chapter.css'
+
+const ui: ChapterUI = {
+  slug: 'chapter-slug',
+  number: Number('XX'),
+  cover: { landscape: '/chapters/chXX/cover.webp',
+    portrait: '/chapters/chXX/cover-portrait.webp', alt: 'Описание обложки' },
+  header: 'Название главы',
+  mapTitle: 'Карта главы',
+  // puzzles: { 'unique-puzzle-kind': MyPuzzle },
+}
+export default ui
