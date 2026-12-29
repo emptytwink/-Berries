@@ -35,7 +35,7 @@
 .chapter-ch04 .archive-work :focus-visible { outline: 3px solid #f6c46e; outline-offset: 3px; }
 .chapter-ch04 .archive-work .archive-primary { background: #832d50; color: white; font-weight: 650; }
 .chapter-ch04 .archive-instruction, .chapter-ch04 .archive-reference { margin: 0; }
-.chapter-ch04 .archive-reference { padding: 12px; border-left: 3px solid #d8aa62; background: #413025; }
+.chapter-ch04 .archive-reference { padding: 12px; border: 1px solid #806346; border-radius: 4px; background: #413025; }
 .chapter-ch04 .archive-desk, .chapter-ch04 .archive-paper-wrap { display: grid; gap: 10px; }
 .chapter-ch04 .archive-tabs, .chapter-ch04 .archive-actions, .chapter-ch04 .archive-sort-pool {
   display: flex; flex-wrap: wrap; gap: 8px;
@@ -69,7 +69,7 @@
   font: 600 17px Georgia, serif;
 }
 .chapter-ch04 .archive-paper-letter { background: #f3e1bf; font-style: italic; }
-.chapter-ch04 .archive-paper-card { border-left: 6px solid #9a7951; }
+.chapter-ch04 .archive-paper-card { background: #efdfc1; border-color: #9a7951; }
 .chapter-ch04 .archive-work fieldset {
   display: flex; flex-wrap: wrap; gap: 8px; border: 1px solid #806346;
   border-radius: 8px; padding: 12px; margin: 0;
