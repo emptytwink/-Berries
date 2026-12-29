@@ -37,6 +37,7 @@ export function Compare({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
         draggable={false}
         onClick={e=>{if(whole)return;const r=e.currentTarget.getBoundingClientRect()
           mark((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)}}/>
+      {!whole&&<span className="ch06-mark-grid" aria-hidden="true"/>}
       {point&&!whole&&<span className="ch06-selected-point" aria-hidden="true"
         style={{left:(point[0]+.5)*100/3+'%',top:(point[1]+.5)*100/3+'%'}}>+</span>}
       </div>
@@ -44,8 +45,9 @@ export function Compare({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
     <div className="ch06-switch"><button type="button" aria-pressed={zoom} onClick={()=>setZoom(!zoom)}>
       {zoom?'Показать целиком':'Увеличить изображение'}</button></div>
     {!whole&&<>
-      <p role="status">{marks[current]?'Область отмечена.':'Коснись области, где видна деталь из описи.'}</p>
-      <details className="ch06-paper"><summary>Выбрать область с клавиатуры</summary>
+      <p role="status">{marks[current]?'Область отмечена.':'Отметь клетку, где виден '+
+        (({lighthouse:'маяк',shore:'берег',boat:'парусник'} as Record<string,string>)[data.feature]||'нужный фрагмент')+'.'}</p>
+      <details className="ch06-paper"><summary>Выбрать область кнопками</summary>
         <div className="ch06-coordinate-grid">
           {['верхняя левая','верхняя средняя','верхняя правая','средняя левая','центр','средняя правая',
             'нижняя левая','нижняя средняя','нижняя правая'].map((label,i)=><button type="button" key={label}

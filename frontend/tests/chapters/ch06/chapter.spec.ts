@@ -74,7 +74,7 @@ async function observe(d:ReturnType<Page['getByRole']>, feature:string, a:string
     const label=await artLabel(d,art)
     await d.getByRole('button',{name:'Полотно '+label,exact:true}).click()
     if(!await d.locator('.ch06-puzzle details').evaluate(el=>(el as HTMLDetailsElement).open))
-      await d.getByText('Выбрать область с клавиатуры').click()
+      await d.getByText('Выбрать область кнопками').click()
     await d.getByRole('button',{name:points[feature][i],exact:true}).click()
     await d.getByRole('radio',{name:i?b:a,exact:true}).check()
   }
