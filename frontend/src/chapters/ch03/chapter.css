@@ -191,3 +191,29 @@
 }
 .chapter-ch03 .ch03-doc-grid > div { min-width: 0; padding: 0 3px; }
 .chapter-ch03 .ch03-doc-grid h3 { font-size: clamp(15px, 3vw, 21px); line-height: 1.15; }
+
+.chapter-ch03 .ch03-conclusions { display: grid; gap: 7px; }
+.chapter-ch03 .ch03-conclusions button { text-align: left; }
+.chapter-ch03 .ch03-code-pieces, .chapter-ch03 .ch03-code-slots {
+  display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px;
+}
+.chapter-ch03 .ch03-code-slots button { flex: 1 1 55px; border-style: dashed; font-weight: 700; }
+.chapter-ch03 .ch03-scrap-group button + button { margin-top: -6px; }
+.chapter-ch03 .ch03-scrap { padding: 14px 18px; }
+.chapter-ch03 .ch03-scrap-group button { min-height: 48px; }
+@media (max-width: 430px) {
+  .chapter-ch03 .ch03-doc-grid { gap: 5px; padding: 6px 3px; }
+  .chapter-ch03 .ch03-doc-grid > div { padding: 0 1px; }
+  .chapter-ch03 .ch03-list button { padding: 5px; }
+  .chapter-ch03 .ch03-source-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+}
+
+.chapter-ch03 .ch03-source-grid { align-items: start; }
+.chapter-ch03 .ch03-source .ch03-paper {
+  margin: 0;
+  padding: 8px;
+  font-size: .9rem;
+  box-shadow: none;
+}
+.chapter-ch03 .ch03-source .ch03-paper strong { display: none; }
+.chapter-ch03 .ch03-list small { line-height: 1.3; }

@@ -1,5 +1,5 @@
 import type { ChapterUI } from '../../chapter-ui'
-import { Ledger, Proof, Draft, Route } from './Puzzles'
+import { Ledger, Proof, Draft, Route, Archive } from './Puzzles'
 import './chapter.css'
 
 const base = '/chapters/ch03/'
@@ -15,6 +15,6 @@ const ui: ChapterUI = {
   readingObjects: ['ch03-letter'],
   objectLabels: { 'ch03-letter': 'Прочитать письмо', 'ch03-request': 'Отправить запрос' },
   itemArt: { 'ch03-letter': base+'desk.webp' },
-  puzzles: { 'ch03-ledger': Ledger, 'ch03-proof': Proof, 'ch03-draft': Draft, 'ch03-route': Route },
+  puzzles: { 'ch03-ledger': Ledger, 'ch03-proof': Proof, 'ch03-draft': Draft, 'ch03-route': Route, 'ch03-archive-code': Archive },
 }
 export default ui

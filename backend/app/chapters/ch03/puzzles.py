@@ -20,6 +20,25 @@ class Documents(PublicData):
     sources: list[Document]
 
 
+class Conclusion(PublicData):
+    id: str
+    label: str
+
+
+class ProofData(Documents):
+    conclusions: list[Conclusion]
+
+
+class CodePiece(PublicData):
+    id: str
+    text: str
+
+
+class Archive(PublicData):
+    pieces: list[CodePiece]
+    clues: list[str]
+
+
 class Route(PublicData):
     places: list[str]
     times: list[str]
@@ -50,6 +69,20 @@ def validate_documents(p):
         raise ValueError("Проверь документы")
 
 
+def validate_proof(p):
+    data = ProofData.model_validate(p.config["public"])
+    ids = [d.id for d in data.records + data.sources] + [c.id for c in data.conclusions]
+    if len(ids) != len(set(ids)) or not isinstance(p.answer, list) or not set(p.answer) <= set(ids):
+        raise ValueError("Проверь вывод и источники")
+
+
+def validate_archive(p):
+    data = Archive.model_validate(p.config["public"])
+    ids = [s.id for s in data.pieces]
+    if len(ids) != len(set(ids)) or len(p.answer) != 3 or not set(p.answer) <= set(ids):
+        raise ValueError("Проверь части номера")
+
+
 def validate_draft(p):
     data = Draft.model_validate(p.config["public"])
     ids = [s.id for s in data.pieces]
@@ -68,13 +101,14 @@ def ordered(p, answer):
 
 
 def selection(p, answer):
-    return (isinstance(answer, list) and len(answer) == len(set(answer))
+    return (isinstance(answer, list) and all(isinstance(a, str) for a in answer) and len(answer) == len(set(answer))
             and isinstance(p.answer, list) and set(answer) == set(p.answer))
 
 
 HANDLERS = {
     "ch03-ledger": PuzzleHandler(Documents, project_as(Documents), validate_documents, ordered),
-    "ch03-proof": PuzzleHandler(Documents, project_as(Documents), validate_documents, selection),
+    "ch03-proof": PuzzleHandler(ProofData, project_as(ProofData), validate_proof, selection),
+    "ch03-archive-code": PuzzleHandler(Archive, project_as(Archive), validate_archive, ordered),
     "ch03-draft": PuzzleHandler(Draft, project_as(Draft), validate_draft, ordered),
     "ch03-route": PuzzleHandler(Route, project_as(Route), validate_route, ordered),
 }

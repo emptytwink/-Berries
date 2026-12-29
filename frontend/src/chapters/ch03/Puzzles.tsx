@@ -77,12 +77,12 @@ export function Ledger({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
         <div><h3>Журнал регистрации</h3><div className="ch03-list">
           {records.map(d=><Draggable key={d.id} id={d.id} className={row===d.id?'is-selected':''}
             onPick={()=>pick(d.id)} onDrop={to=>drop(d.id,to)}>
-            <b>{d.title}</b><small>{d.lines[0]}</small></Draggable>)}
+            <b>{d.title}</b>{d.lines.map((line,i)=><small key={i}>{line}</small>)}</Draggable>)}
         </div></div>
         <div><h3>Багажные бирки</h3><div className="ch03-list">
           {sources.map(d=><Draggable key={d.id} id={d.id} className={tag===d.id?'is-selected':''}
             onPick={()=>pick(d.id)} onDrop={to=>drop(d.id,to)}>
-            <b>{d.title}</b><small>{d.lines[0]}</small></Draggable>)}
+            <b>{d.title}</b>{d.lines.map((line,i)=><small key={i}>{line}</small>)}</Draggable>)}
         </div></div>
       </div>
       {shown&&<Paper doc={shown}/>}
@@ -100,34 +100,60 @@ export function Ledger({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
 }
 
 export function Proof({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
-  const {sources=[]}=(puzzle.data||{}) as Docs
+  const {sources=[],conclusions=[]}=(puzzle.data||{}) as Docs & {conclusions:{id:string;label:string}[]}
   const [selected,setSelected]=useState<string[]>([])
-  const [reading,setReading]=useState(sources[0]?.id||'')
-  const [submitted,setSubmitted]=useState(false)
-  const shown=sources.find(d=>d.id===reading)
-  function toggle(id:string){setSelected(s=>s.includes(id)?s.filter(x=>x!==id):[...s,id]);setSubmitted(false);onEdit()}
+  const [reading,setReading]=useState('')
+  const [conclusion,setConclusion]=useState('')
+  function toggle(id:string){setSelected(s=>s.includes(id)?s.filter(x=>x!==id):[...s,id]);onEdit()}
   return <section className="chapter-ch03 ch03-puzzle">
     <p>{puzzle.prompt}</p><h3>Стол доказательств</h3>
     <div className="ch03-source-grid">
       {sources.map(d=><div key={d.id} className={'ch03-source '+(selected.includes(d.id)?'is-selected':'')}>
-        <button onClick={()=>setReading(d.id)} aria-pressed={reading===d.id}>{d.title}</button>
+        <button onClick={()=>setReading(reading===d.id?'':d.id)} aria-expanded={reading===d.id}>{d.title}</button>
+        {reading===d.id&&<Paper doc={d}/>}
         <button onClick={()=>toggle(d.id)} aria-pressed={selected.includes(d.id)}>
           {selected.includes(d.id)?'Убрать из связи':'Добавить в связь'}</button>
       </div>)}
     </div>
-    {shown&&<Paper doc={shown}/>}
-    <p className="ch03-link">Выбрано источников · {selected.length}</p>
-    <button className="ch03-action" disabled={busy||!selected.length}
-      onClick={()=>{setSubmitted(true);onSolve(selected)}}>Проверить вывод</button>
-    {submitted&&<div role="status"><p>Сверь сведения каждого выбранного источника.</p>
-      {sources.filter(d=>selected.includes(d.id)).map(d=><p key={d.id}><b>{d.title}</b> · {d.context}</p>)}
-    </div>}
+    <p className="ch03-link" aria-live="polite">Выбрано источников · {selected.length} из 3</p>
+    <h3>Как связаны имена?</h3>
+    <div className="ch03-conclusions">
+      {conclusions.map(c=><button key={c.id} aria-pressed={conclusion===c.id}
+        className={conclusion===c.id?'is-selected':''}
+        onClick={()=>{setConclusion(c.id);onEdit()}}>{c.label}</button>)}
+    </div>
+    <button className="ch03-action" disabled={busy||selected.length!==3||!conclusion}
+      onClick={()=>onSolve([...selected,conclusion])}>Проверить вывод</button>
+  </section>
+}
+
+export function Archive({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
+  const data=(puzzle.data||{}) as {pieces:{id:string;text:string}[];clues:string[]}
+  const [chosen,setChosen]=useState<string[]>([])
+  function add(id:string){if(chosen.length<3&&!chosen.includes(id)){setChosen([...chosen,id]);onEdit()}}
+  return <section className="chapter-ch03 ch03-puzzle">
+    <p>{puzzle.prompt}</p>
+    <div className="ch03-paper"><strong>Архивная помета</strong>
+      {data.clues.map(c=><span key={c}>{c}</span>)}</div>
+    <h3>Части шифра</h3>
+    <div className="ch03-code-pieces">{data.pieces.map(p=><button key={p.id}
+      disabled={chosen.includes(p.id)||chosen.length===3} onClick={()=>add(p.id)}>{p.text}</button>)}</div>
+    <h3>Номер дела</h3>
+    <div className="ch03-code-slots" aria-live="polite">
+      {[0,1,2].map(i=><button key={i} disabled={!chosen[i]} onClick={()=>{
+        setChosen(chosen.filter((_,n)=>n!==i));onEdit()
+      }} aria-label={chosen[i]?'Убрать часть '+(i+1):'Пустая часть '+(i+1)}>
+        {data.pieces.find(p=>p.id===chosen[i])?.text||'…'}</button>)}
+    </div>
+    <p>Нажми на часть номера, чтобы убрать её и выбрать заново.</p>
+    <button className="ch03-action" disabled={busy||chosen.length!==3}
+      onClick={()=>onSolve(chosen)}>Проверить архивный номер</button>
   </section>
 }
 
 function edgeShape(left:number,right:number) {
   // Matching tears use the same horizontal profile on the two adjoining sheets.
-  const peaks:Record<number,number>={1:28,2:48,3:70}
+  const peaks:Record<number,number>={1:18,2:32,3:46,4:58,5:71,6:84}
   const top=(edge:number)=>edge
     ? ["0 8px",`${peaks[edge]-7}% 8px`,`${peaks[edge]}% 16px`,`${peaks[edge]+7}% 8px`,"100% 8px"]
     : ["0 0","100% 0"]

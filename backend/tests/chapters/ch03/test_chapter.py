@@ -90,20 +90,23 @@ def test_full_route_rewards_and_wait(seed, monkeypatch, optional_first):
     interact("ch03-letter")
     if optional_first: solve("ch03-route", ["1","2","0"])
     interact("ch03-meeting-desk")
-    if optional_first: solve("ch03-draft", ["d-c","d-a","d-d","d-b"])
-    solve("ch03-proof", ["letter","t07","r12"])
+    if optional_first: solve("ch03-draft", ["d-c","d-a","d-e","d-d","d-f","d-g","d-b"])
+    solve("ch03-proof", ["letter","t07","r12","same"])
     interact("ch03-back-promenade")
     talk("ch03-reno")
+    action("interact", "ch03-request", status=403)
+    solve("ch03-archive-code", ["a-ma","a-1930","a-17"])
     interact("ch03-request")
     assert game["finished"] and game["stars"] == ([0,1,2] if optional_first else [0])
-    assert any(n["id"]=="ch03-archive" and "МА-1930-17" in n["text"] for n in game["notes"])
+    assert any(n["id"]=="ch03-archive" and "опись" in n["text"] for n in game["notes"])
+    assert any(n["id"]=="ch03-request" and "МА-1930-17" in n["text"] for n in game["notes"])
     assert client.get("/api/v1/game/ch04").status_code == 403
     action("depart", status=400)
     if not optional_first:
         interact("ch03-route")
         action("solve", "ch03-route", answer=["1","2","0"])
         interact("ch03-meeting-desk")
-        solve("ch03-draft", ["d-c","d-a","d-d","d-b"])
+        solve("ch03-draft", ["d-c","d-a","d-e","d-d","d-f","d-g","d-b"])
     assert game["stars"] == [0,1,2] and game["earned"] == 40
     balance = client.get("/api/v1/me").json()["balance"]
     assert balance == 140
@@ -119,3 +122,19 @@ def test_full_route_rewards_and_wait(seed, monkeypatch, optional_first):
     assert client.get("/api/v1/game/ch04").status_code == 200
     action("depart")
     assert game["departed"]
+
+def test_content_and_rejected_answers():
+    puzzles = {p.id: p for p in CHAPTER.chapter.puzzles}
+    ledger = CHAPTER.puzzle_handlers["ch03-ledger"].project(puzzles["ch03-ledger-p"])
+    assert len(ledger.records) == len(ledger.sources) == 10
+    draft = puzzles["ch03-draft-p"]
+    assert len(draft.answer) == 7
+    archive = puzzles["ch03-archive-p"]
+    handler = CHAPTER.puzzle_handlers[archive.kind]
+    assert len(handler.project(archive).pieces) > 3
+    assert not handler.check(archive, ["a-ma", "a-1931", "a-17"])
+    proof = puzzles["ch03-proof-p"]
+    handler = CHAPTER.puzzle_handlers[proof.kind]
+    assert not handler.check(proof, ["r12","t07","letter","namesake"])
+    assert not handler.check(proof, [[], {}, "letter", "same"])
+    assert not handler.check(proof, ["r12","r12","letter","same"])
