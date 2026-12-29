@@ -7,7 +7,7 @@ const ui: ChapterUI = {
   header: 'Убийство на Ривьере',
   mapTitle: 'Карта Бельмора',
   atlas: 'belmor',
-  waitingLabel: 'До ужина',
+  waitingLabel: 'До выезда на виллу',
   waitingGoal: 'Дождись ужина на вилле. Можно остаться в любой локации.',
   readyGoal: 'Пора отправляться на виллу.',
   departedGoal: 'Первая глава завершена. Можно отправиться на виллу.',

@@ -25,7 +25,9 @@ async function openChapter(page: Page, request: APIRequestContext) {
 }
 async function object(page: Page, id: string, touch = false) {
   const close=page.getByRole('button',{name:'Закрыть сообщение'})
-  if (await close.isVisible()) await close.click()
+  if (await close.isVisible()) {
+    await close.click({timeout:1000}).catch(async error=>{if(await close.isVisible())throw error})
+  }
   const target=page.locator('[data-scene-object="ch08-'+id+'"], [data-travel-object="ch08-'+id+'"]')
   await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-busy','false')
   await expect(target).toBeVisible()

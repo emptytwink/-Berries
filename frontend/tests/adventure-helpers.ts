@@ -47,6 +47,7 @@ export async function startGame(page:Page) {
   }
   await page.getByRole('button',{name:'Начать главу'}).click()
   await expect(page.locator('.scene-picture img')).toBeVisible()
+  await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-busy','false')
 }
 
 export async function world(page:Page,touch=process.env.GAME_TOUCH==='1') {

@@ -57,6 +57,34 @@ async function shot(page: Page, name: string) {
   await page.screenshot({path:join(dir,'ch09-'+name+'.png'),animations:'disabled'})
 }
 
+test.describe('указатель и касания сцены',()=>{
+  test.use({hasTouch:true})
+  for (const viewport of [{width:1366,height:900},{width:390,height:844}]) {
+    test('объекты стола открываются касанием '+viewport.width,async({page,request})=>{
+    test.setTimeout(120000)
+    await page.setViewportSize(viewport)
+    await open(page,request)
+    for (const [id,label] of [['arrival','Слова инспектора'],['table','Стол с документами']]) {
+      const object=page.locator('[data-scene-object="ch09-'+id+'"]')
+      if(viewport.width===390)await object.tap();else await object.click()
+      const d=page.getByRole('dialog')
+      await expect(d.getByRole('heading',{name:label,exact:true})).toBeVisible()
+      await d.getByRole('button',{name:'Убрать письмо'}).click()
+      await page.getByRole('button',{name:id==='arrival'?'Войти на виллу':'Начать встречу'}).click()
+    }
+    for (const [id,label] of [['inventory','Опись 1928 года'],['exhibit','Выставочная запись 1930 года'],
+      ['receipt','Квитанция 1931 года'],['letter','Письмо семьи Леклер'],['papers','Документы Делорма'],
+      ['claim','Заявление Делорма'],['morel','Показание Мореля'],['entrylog','Журнал швейцара']]) {
+      const object=page.locator('[data-scene-object="ch09-'+id+'"]')
+      if(viewport.width===390)await object.tap();else await object.click()
+      const d=page.getByRole('dialog')
+      await expect(d.getByRole('heading',{name:label,exact:true})).toBeVisible()
+      await d.getByRole('button',{name:'Убрать письмо'}).click()
+    }
+    })
+  }
+})
+
 for (const device of ['iPhone 13','iPad Pro 11'] as const) {
   test.describe(device,()=>{
     const { defaultBrowserType: _browserType, ...profile } = devices[device]

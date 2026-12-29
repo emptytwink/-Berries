@@ -185,6 +185,7 @@
 .is-playing .scene-hit:focus-visible span {visibility:visible;color:#fff3dc;background:#302219;padding:5px 8px}
 .scene-zoom-reset {position:absolute;z-index:1;right:max(14px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 54px);min-width:44px;min-height:44px;border:1px solid #d5b68180;border-radius:50%;background:#302219e8;color:#ffe7b9;font:600 15px system-ui,sans-serif}
 .scene-miss {position:absolute;left:50%;top:45%;transform:translateX(-50%);padding:8px 12px;color:#fff3dc;background:#302219dc;border-radius:4px;font:14px system-ui,sans-serif;pointer-events:none}
+.scene-load-error {position:absolute;z-index:1;left:50%;top:45%;transform:translate(-50%,-50%);padding:12px;color:#fff3dc;background:#302219;border-radius:6px;text-align:center}
 .game-hud-top,.game-hud-bottom {position:absolute;z-index:2;pointer-events:none}
 .game-hud-top {top:max(12px,env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));display:flex;justify-content:space-between}
 .game-hud-top button,.game-hud-bottom button,.game-tip {pointer-events:auto}

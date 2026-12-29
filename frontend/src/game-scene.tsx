@@ -34,6 +34,8 @@ export function SceneViewer({scene,focus,guideTarget,nextTarget,onObject,busy,on
   const [camera,setCamera]=useState<Camera>({x:.5,y:.5,zoom:1})
   const cameraRef=useRef(camera)
   const [ratio,setRatio]=useState(1.5),[size,setSize]=useState(()=>({w:window.innerWidth,h:window.innerHeight}))
+  const [loadedImage,setLoadedImage]=useState('')
+  const [failedImage,setFailedImage]=useState(''),[imageAttempt,setImageAttempt]=useState(0)
   const [miss,setMiss]=useState(false)
   const viewport=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null)
   const pointers=useRef(new Map<number,Pointer>())
@@ -125,7 +127,7 @@ export function SceneViewer({scene,focus,guideTarget,nextTarget,onObject,busy,on
   useEffect(()=>()=>{cancelTap();if(missTimer.current)clearTimeout(missTimer.current)},[])
 
   function down(e:PointerEvent<HTMLDivElement>) {
-    if(e.button!==0||busy)return
+    if(e.button!==0||busy||loadedImage!==image)return
     e.currentTarget.setPointerCapture(e.pointerId)
     pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY})
     if(pointers.current.size===1){moved.current=false;pinch.current=null}
@@ -191,13 +193,15 @@ export function SceneViewer({scene,focus,guideTarget,nextTarget,onObject,busy,on
     if(!pointers.current.size)pinch.current=null
   }
 
-  return <div className="scene-viewer" ref={viewport} aria-label={'Сцена: '+scene.title} aria-busy={busy}>
+  return <div className="scene-viewer" ref={viewport} aria-label={'Сцена: '+scene.title} aria-busy={busy||(loadedImage!==image&&failedImage!==image)}>
     <div className="scene-atmosphere" aria-hidden="true" style={{backgroundImage:'url("'+image+'")'}}/>
     <div className="scene-stage" ref={stage} style={{width:stageWidth,height:stageHeight}}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}>
       <div className="scene-picture" style={{width,height,left,top}}>
-        <img key={image} src={image} alt={'Иллюстрация сцены «'+(focused?.label||scene.title)+'»'} draggable={false}
-          onLoad={e=>{const i=e.currentTarget;if(i.naturalHeight)setRatio(i.naturalWidth/i.naturalHeight)}}
+        <img key={image+':'+imageAttempt} src={imageAttempt?image+(image.includes('?')?'&':'?')+'retry='+imageAttempt:image}
+          alt={'Иллюстрация сцены «'+(focused?.label||scene.title)+'»'} draggable={false}
+          onError={()=>setFailedImage(image)}
+          onLoad={e=>{const i=e.currentTarget;if(i.naturalHeight)setRatio(i.naturalWidth/i.naturalHeight);setFailedImage('');setLoadedImage(image)}}
           style={{width:100/cw+'%',height:100/ch+'%',left:-100*cx/cw+'%',top:-100*cy/ch+'%'}}/>
         {frame&&!focus&&scene.objects.filter(o=>o.done&&['inspect','pick','puzzle'].includes(o.kind)
           &&o.show_found!==false).map(o=>{
@@ -207,7 +211,7 @@ export function SceneViewer({scene,focus,guideTarget,nextTarget,onObject,busy,on
         })}
         {visible.map(o=>{
           const [x,y,w,h]=rectFor(o)
-          return <button key={o.id} className="scene-hit" data-scene-object={o.id} disabled={busy} aria-label={'Осмотреть: '+o.label}
+          return <button key={o.id} className="scene-hit" data-scene-object={o.id} disabled={busy||loadedImage!==image} aria-label={'Осмотреть: '+o.label}
             data-guide-target={mark?.id===o.id?'true':undefined}
             data-next-object={next?.id===o.id?'true':undefined}
             style={{left:(x+w/2-cx)/cw*100+'%',top:(y+h/2-cy)/ch*100+'%',
@@ -216,6 +220,9 @@ export function SceneViewer({scene,focus,guideTarget,nextTarget,onObject,busy,on
         })}
       </div>
     </div>
+    {failedImage===image&&<div className="scene-load-error" role="alert">
+      Не удалось загрузить сцену. <button className="game-plain" onClick={()=>{setFailedImage('');setLoadedImage('');setImageAttempt(n=>n+1)}}>Повторить</button>
+    </div>}
     {miss&&<span className="scene-miss" role="status">Здесь ничего примечательного</span>}
   </div>
 }

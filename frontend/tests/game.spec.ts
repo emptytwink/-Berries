@@ -40,6 +40,22 @@ test('после потери связи осмотр можно повтори�
   await expect(page.getByRole('button',{name:'Назад к сцене'})).toBeVisible()
 })
 
+test('при ошибке загрузки сцены изображение можно загрузить повторно',async ({page})=>{
+  test.skip(!process.env.E2E_ADMIN_EMAIL||!process.env.E2E_ADMIN_PASSWORD,'Нужен изолированный тестовый администратор')
+  let failing=true
+  await page.route('**/game-train-table-v1.webp*',route=>failing?route.abort('failed'):route.continue())
+  await startGame(page)
+  await world(page)
+  const alert=page.getByRole('alert')
+  await expect(alert).toContainText('Не удалось загрузить сцену')
+  await expect(page.locator('.scene-hit').first()).toBeDisabled()
+  failing=false
+  await alert.getByRole('button',{name:'Повторить'}).click()
+  await expect(alert).toHaveCount(0)
+  await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-busy','false')
+  await expect(page.locator('.scene-hit').first()).toBeEnabled()
+})
+
 test('после закрытия документа фокус возвращается к предмету',async ({page})=>{
   test.skip(!process.env.E2E_ADMIN_EMAIL||!process.env.E2E_ADMIN_PASSWORD,'Нужен изолированный тестовый администратор')
   await startGame(page)
@@ -169,7 +185,7 @@ for(const optional of [true,false])test('первая глава через об
   await click('Прочитать записку')
   await expect(dialog.getByRole('heading',{name:'Записка Верне'})).toBeVisible()
   await click('Убрать в блокнот')
-  await expect(page.getByRole('timer',{name:'Время ожидания'})).toContainText('До ужина')
+  await expect(page.getByRole('timer',{name:'Время ожидания'})).toContainText('До выезда на виллу')
   await expect(page.getByText('Лоран ищет квитанцию с отметками о гостях и передаче ключа. Пока осмотри номер.')).toBeVisible()
   await shot(page,'16-wait')
   if(optional){
@@ -192,7 +208,7 @@ for(const optional of [true,false])test('первая глава через об
     await menuItem(page,'Тестовый режим')
     await dialog.getByRole('button',{name:'Открыть · Вокзал Бельмора'}).click()
     await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-label','Сцена: Вокзал Бельмора')
-    await expect(page.getByRole('timer',{name:'Время ожидания'})).toContainText('До ужина')
+    await expect(page.getByRole('timer',{name:'Время ожидания'})).toContainText('До выезда на виллу')
   }
   await menuItem(page,'Тестовый режим')
   await dialog.getByRole('button',{name:'Ускорить ожидание'}).click()

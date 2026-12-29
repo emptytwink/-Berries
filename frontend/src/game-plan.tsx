@@ -61,6 +61,9 @@ export function PlanPuzzle({plan,busy,onSolve,onEdit}:{plan:PlanData;busy:boolea
   const [confirm,setConfirm]=useState(false)
   const [ghost,setGhost]=useState<{id:string;x:number;y:number}|null>(null)
   const board=useRef<HTMLDivElement>(null),drag=useRef<Drag|null>(null)
+  const drawings=plan.pieces.map(p=>JSON.stringify([...p.cells].sort((a,b)=>a.y-b.y||a.x-b.x)
+    .map(c=>[c.x,c.y,c.edges,c.label])))
+  const identical=drawings.some((drawing,i)=>drawings.indexOf(drawing)<i)
   function cellAt(x:number,y:number):Point|null {
     const r=board.current?.getBoundingClientRect()
     if(!r||x<r.left||y<r.top||x>=r.right||y>=r.bottom)return null
@@ -117,7 +120,9 @@ export function PlanPuzzle({plan,busy,onSolve,onEdit}:{plan:PlanData;busy:boolea
   const drawn=placed.filter(p=>p.id!==preview?.id).flatMap(p=>
     (plan.pieces.find(v=>v.id===p.id)?.cells||[]).map(c=>({...c,x:c.x+p.x,y:c.y+p.y})))
   return <div className="plan-game">
-    <p className="puzzle-instruction">Фрагменты сохраняют ориентацию. Перетащи их на план или выбери фрагмент и клетку его верхнего левого угла.</p>
+    <p className="puzzle-instruction">Фрагменты сохраняют ориентацию. Перетащи их на план или выбери фрагмент и клетку его верхнего левого угла.
+      {' '}Совмести стены и двери на стыках. Все помещения должны соединяться проходами.
+      {identical&&' Одинаковые по рисунку фрагменты можно менять местами.'}</p>
     <div className="plan-board" ref={board} onPointerDown={boardStart} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel}
       style={{gridTemplateColumns:`repeat(${plan.size},1fr)`}} aria-label="Сетка плана">
       {Array.from({length:plan.size**2},(_,i)=><button type="button" className="plan-cell" key={i}

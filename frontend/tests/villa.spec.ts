@@ -120,6 +120,7 @@ for(const optional of [false,true])test('вилла '+(optional?'с тремя �
   await click(page,'Где состоится показ картины?');await click(page,'Продолжить')
   await object(page,'villa-plan')
   await expect(page.getByRole('dialog').getByRole('heading',{name:'План виллы'})).toBeVisible()
+  await expect(page.getByRole('dialog')).toContainText('Одинаковые по рисунку фрагменты можно менять местами.')
   await capture('03-plan-empty')
   const dialog=page.getByRole('dialog'),cell=(x:number,y:number)=>dialog.getByRole('button',{name:`Клетка ${x+1}, ${y+1}`,exact:true})
   const tile=(id:string)=>dialog.getByRole('button',{name:'Фрагмент '+id.toUpperCase(),exact:true})
