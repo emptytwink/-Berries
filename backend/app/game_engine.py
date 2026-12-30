@@ -9,6 +9,7 @@ from .chapter_registry import chapters, by_id, BUILTIN_PUZZLES
 from .models import GameContent
 from .services import fail, change_wallet
 from .villa_plan import valid_plan, plan_has_solution, DIRS, OPPOSITE
+from .chapters.ch06 import brush as plate_brush
 
 def asset_path(path):
     return (path.startswith(("/game-", "/uploads/")) or
@@ -292,7 +293,7 @@ def guide_route(ch,st,current,g):
     if focus:
         return None,"Вернись к сцене.",["Закрой крупный план.","Нажми стрелку назад.","Затем выбери выход из сцены."],True
     if exit_object:
-        goal=(spec.travel_goals if spec else {}).get(exit_object.destination,"Перейди в следующую локацию.")
+        goal=(spec.travel_goals if spec else {}).get(exit_object.destination,"Выбери «"+exit_object.label+"».")
         hints=(spec.travel_hints if spec else {}).get(exit_object.id,
             [goal,"Найди выход из текущей сцены.","Нажми на «"+exit_object.label+"»."])
         return exit_object.id,goal,hints,False
@@ -355,6 +356,15 @@ def act(db,ch,st,uid,sandbox,action):
     kind=action.kind
     previous=current_guide(ch,st)
     st["started"]=True
+    if kind=="brush":
+        scene=find_scene(ch,st["scene"])
+        obj=next((o for o in scene.objects if o.id==st.get("active") and o.kind=="puzzle"),None)
+        p=puzzle_for(ch,obj.puzzle) if obj else None
+        if not p or not plate_brush.accepts(ch,p) or action.target!=p.id:
+            fail("Очистка недоступна",403)
+        if not plate_brush.add_cells(st,action.answer):
+            fail("Неверные клетки очистки",400)
+        return ""
     if kind=="dismiss_tip":
         if action.target not in TIP_TEXT: fail("Подсказка не найдена")
         st["learned"]=sorted(set(st.get("learned",[]))|{action.target})
@@ -459,7 +469,12 @@ def act(db,ch,st,uid,sandbox,action):
             release_focus(ch,st,previous,o.id)
             if any(t.startswith("n:") for t in o.grants): offer_tip(st,"notes")
             return "Головоломка решена"
-        if not correct(p,action.answer,by_id(ch.id)): fail(p.error_message,400)
+        if not correct(p,action.answer,by_id(ch.id)):
+            message=handler.feedback(p,action.answer) if handler and handler.feedback else p.error_message
+            fail(message,400)
+        if plate_brush.accepts(ch,p):
+            if not plate_brush.covered(st): fail("Сначала очисти инвентарную метку",400)
+            st.get("brush_drafts",{}).pop(p.id,None)
         finish_object(st,o)
         release_focus(ch,st,previous,o.id)
         if any(t.startswith("n:") for t in o.grants): offer_tip(st,"notes")
@@ -502,10 +517,17 @@ def view(ch,st,version,sandbox,now=None):
                              next((ch.notes[t[2:]] for t in o.grants
                                    if t.startswith("n:") and t[2:] in ch.notes),o.message))
         label=spec.object_labels.get(o.id,o.label) if spec and visuals else o.label
+        locked_hint=o.locked_hint
+        if ch.id=="ch08" and o.kind=="puzzle" and not available:
+            missing=next((r[2:] for r in o.requires if r.startswith("f:") and r not in ts),None)
+            source=next(((s,item) for s in ch.scenes for item in s.objects if item.id==missing),None)
+            if source:
+                location,item=source
+                locked_hint="Сначала изучи «"+item.label+"» · "+location.title+"."
         objects.append({"id":o.id,"rect":visuals.get("landscape_rects",{}).get(o.id,o.rect),"label":label,"kind":o.kind,"done":done,
                         "parent":o.parent,"focus_rect":o.focus_rect,"detail":o.detail,
                         "destination":o.destination,"detail_text":detail_text,"available":available,
-                        "locked_hint":o.locked_hint,"uses":o.uses,
+                        "locked_hint":locked_hint,"uses":o.uses,
                         "focus_image":visuals.get("focus_images",{}).get(o.id),
                         "portrait_focus_image":visuals.get("portrait_focus_images",{}).get(o.id),
                         "landscape_hud":o.id in visuals.get("landscape_hud",set()),
@@ -529,6 +551,7 @@ def view(ch,st,version,sandbox,now=None):
                 public.update(sources=p.sources,questions=[q.model_dump() for q in p.questions])
             if p.kind=="plan" and p.plan: public["plan"]=p.plan.model_dump(mode="json")
             if p.kind=="code": public["code_length"]=len(p.answer)
+            if plate_brush.accepts(ch,p): public["brush"]=plate_brush.project(st,p)
             if spec and p.kind in spec.puzzle_handlers:
                 handler=spec.puzzle_handlers[p.kind]
                 projected=handler.project(p)

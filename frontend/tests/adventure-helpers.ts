@@ -1,6 +1,23 @@
 import { expect, type Page, type Locator } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+
+export async function solveRivieraPhoto(dialog:Locator) {
+  for(const [index,slot] of [3,1,4,2].entries()){
+    const i=index+1, turns=[3,2,1,0][index]
+    for(let j=0;j<turns;j++)await dialog.getByRole('button',{name:'Повернуть фрагмент '+i,exact:true}).click()
+    await dialog.getByRole('button',{name:'Фрагмент '+i,exact:true}).click()
+    await dialog.getByRole('button',{name:'Место '+slot,exact:true}).click()
+  }
+  await expect(dialog.getByRole('img',{name:'Собранная фотография бухты'})).toBeVisible()
+  if(process.env.GAME_SCREENSHOTS&&process.env.GAME_SCREENSHOT_DIR){
+    const dir=process.env.GAME_SCREENSHOT_DIR
+    mkdirSync(dir,{recursive:true})
+    await dialog.getByRole('img',{name:'Собранная фотография бухты'}).scrollIntoViewIfNeeded()
+    await dialog.page().screenshot({path:resolve(dir,'belmor-photo-assembled.png'),animations:'disabled'})
+  }
+  await dialog.getByRole('button',{name:'Проверить сборку'}).click()
+}
 import { fileURLToPath } from 'node:url'
 
 export async function solvePlatformSchedule(dialog:Locator) {
@@ -55,6 +72,15 @@ export async function world(page:Page,touch=process.env.GAME_TOUCH==='1') {
   await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-busy','false')
   const marker=page.locator('[data-next-object="true"]')
   await expect(marker).toBeVisible()
+  await expect(marker).toBeEnabled()
+  if(await marker.evaluate(el=>el.classList.contains('scene-hit'))) {
+    // ResizeObserver may still be applying the previous scene's dimensions.
+    await expect.poll(()=>page.evaluate(()=>{
+      const view=document.querySelector('.scene-viewer')!.getBoundingClientRect()
+      const stage=document.querySelector('.scene-stage')!.getBoundingClientRect()
+      return Math.abs(view.height-stage.height)<2&&stage.top>=view.top-1&&stage.bottom<=view.bottom+1
+    })).toBeTruthy()
+  }
   const box=await marker.boundingBox()
   if(!box)throw Error('Нет указателя цели')
   const x=box.x+box.width/2,y=box.y+box.height/2

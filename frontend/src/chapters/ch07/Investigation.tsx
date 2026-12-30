@@ -1,5 +1,6 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChapterPuzzleProps } from '../../chapter-ui'
+import { usePieceDrag } from '../../minigames/usePieceDrag'
 
 type RecordRow = { id: string; text: string; source: string; time: string; place: string; precision: string; detail: string }
 type Option = { id: string; text: string }
@@ -18,12 +19,22 @@ function Select({ label, value, options, onChange }: {
   </label>
 }
 
-function Sequence({ data, busy, onSolve, onEdit }: ChapterPuzzleProps & { data: Data }) {
+function Sequence({ puzzle, data, busy, onSolve, onEdit }: ChapterPuzzleProps & { data: Data }) {
   type Snapshot = { order: string[]; links: Record<string,string> }
-  const [state,setState] = useState<Snapshot>({order:[],links:{}})
+  const key='mini-links:'+puzzle.id
+  const [state,setState] = useState<Snapshot>(()=>{
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(key)||'null') as Snapshot|null
+      if(saved&&Array.isArray(saved.order)&&saved.order.length<=5&&new Set(saved.order).size===saved.order.length
+        &&saved.order.every(id=>data.rows.some(r=>r.id===id))&&saved.links&&typeof saved.links==='object')return saved
+    }catch{/* storage unavailable */}
+    return {order:[],links:{}}
+  })
+  useEffect(()=>{try{sessionStorage.setItem(key,JSON.stringify(state))}catch{/* storage unavailable */}},[key,state])
   const [history,setHistory] = useState<Snapshot[]>([])
   const [over,setOver] = useState('')
-  const drag = useRef<string>('')
+  const root=useRef<HTMLElement>(null)
+  const targets=useRef(new Map<string,DOMRect>())
   const {order,links}=state
   const timeline = data.mode === 'timeline'
   function edit(next:Snapshot) {setHistory(h=>[...h,state]);setState(next);onEdit()}
@@ -36,22 +47,25 @@ function Sequence({ data, busy, onSolve, onEdit }: ChapterPuzzleProps & { data: 
     if(from<0 || index<0 || index>=order.length || from===index) return
     const next=[...order];next.splice(from,1);next.splice(index,0,id);edit({...state,order:next})
   }
-  function down(e:PointerEvent<HTMLButtonElement>,id:string) {
-    if(e.button!==0) return
-    drag.current=id;e.currentTarget.setPointerCapture(e.pointerId)
+  function cacheTargets() {
+    targets.current.clear()
+    root.current?.querySelectorAll<HTMLElement>('[data-ch07-event]').forEach(el=>
+      targets.current.set(el.dataset.ch07Event!,el.getBoundingClientRect()))
   }
-  function target(e:PointerEvent<HTMLButtonElement>) {
-    return document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-ch07-event]')?.getAttribute('data-ch07-event')||''
-  }
-  function up(e:PointerEvent<HTMLButtonElement>) {
-    if(drag.current) move(drag.current,order.indexOf(target(e)))
-    drag.current='';setOver('')
-  }
+  const drag=usePieceDrag({disabled:busy,
+    getTarget:(_id,p)=>{
+      for(const [id,r] of targets.current)if(p.x>=r.left&&p.x<=r.right&&p.y>=r.top&&p.y<=r.bottom)return id
+      return null
+    },
+    getSnapRect:id=>targets.current.get(id)||null,
+    onPreview:id=>setOver(id||''),
+    onDrop:(id,target)=>move(id,order.indexOf(target)),
+  })
   function undo() {
     if(!history.length) return
     setState(history[history.length-1]);setHistory(h=>h.slice(0,-1));onEdit()
   }
-  return <section className="ch07-puzzle">
+  return <section className="ch07-puzzle" ref={root} onPointerDownCapture={cacheTargets}>
     <p>{timeline?'Отметь события, затем расположи их на шкале и свяжи с источниками.':'Отметь пять записей за нужный период.'}</p>
     <div className="ch07-records">
       {data.rows.map(r=><label key={r.id} className="ch07-record">
@@ -68,8 +82,7 @@ function Sequence({ data, busy, onSolve, onEdit }: ChapterPuzzleProps & { data: 
           <div className="ch07-event">
             <strong>{i+1} · {r.time}</strong><span>{r.text}</span>
             <button type="button" className="ch07-drag" aria-label={'Переместить: '+r.text}
-              onPointerDown={e=>down(e,id)} onPointerMove={e=>{if(drag.current) setOver(target(e))}}
-              onPointerUp={up} onPointerCancel={()=>{drag.current='';setOver('')}}>↕ Переместить</button>
+              {...drag.bindPiece(id)}>↕ Переместить</button>
             <div className="ch07-actions">
               <button type="button" disabled={i===0||busy} onClick={()=>move(id,i-1)} aria-label={'Раньше: '+r.text}>↑</button>
               <button type="button" disabled={i===order.length-1||busy} onClick={()=>move(id,i+1)} aria-label={'Позже: '+r.text}>↓</button>

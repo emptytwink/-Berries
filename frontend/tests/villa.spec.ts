@@ -43,7 +43,7 @@ async function shot(page:Page,name:string,project:string) {
   await expect.poll(()=>page.locator('.scene-picture img').evaluate((i:HTMLImageElement)=>i.complete&&i.naturalWidth>0)).toBe(true)
   await page.evaluate(()=>new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))))
   await page.waitForTimeout(550)
-  await page.screenshot({path:resolve(dir,name+'.png')})
+  await page.screenshot({path:resolve(dir,name+'.png'),scale:name==='03-plan-desktop'?'css':'device'})
 }
 async function firstChapter(page:Page,request:APIRequestContext) {
   const user=await (await request.post(api+'/__test__/user',{headers})).json()
@@ -124,6 +124,13 @@ for(const optional of [false,true])test('вилла '+(optional?'с тремя �
   await capture('03-plan-empty')
   const dialog=page.getByRole('dialog'),cell=(x:number,y:number)=>dialog.getByRole('button',{name:`Клетка ${x+1}, ${y+1}`,exact:true})
   const tile=(id:string)=>dialog.getByRole('button',{name:'Фрагмент '+id.toUpperCase(),exact:true})
+  if(optional&&info.project.name==='iphone') {
+    const original=page.viewportSize()!
+    await page.setViewportSize({width:1440,height:900})
+    await expect.poll(()=>dialog.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(1)
+    await capture('03-plan-desktop')
+    await page.setViewportSize(original)
+  }
   // Real pointer drag, with an on-board preview.
   await tile('c').scrollIntoViewIfNeeded()
   const a=(await tile('c').boundingBox())!,b=(await cell(1,1).boundingBox())!
@@ -153,7 +160,11 @@ for(const optional of [false,true])test('вилла '+(optional?'с тремя �
   for(const [id,x,y] of [['a',0,0],['b',3,0],['c',1,1],['d',1,2],['e',0,2],['f',3,2],['g',2,3]] as const){
     await tile(id).tap()
     await cell(x,y).tap()
-    if(id==='c')await capture('05-plan-partial')
+    if(id==='c'){
+      await capture('05-plan-partial')
+      await page.reload()
+      await expect(dialog.getByRole('status')).toContainText('Установлено 3 из 7')
+    }
   }
   await capture('06-plan-complete')
   await page.setViewportSize({width:info.project.name==='iphone'?844:1194,height:info.project.name==='iphone'?390:834})
@@ -204,6 +215,7 @@ for(const optional of [false,true])test('вилла '+(optional?'с тремя �
     const seat=(i:number)=>dialog.locator(`[data-seat="${i}"]`)
     for(const [name,i] of [['Верне',0],['Клара',1],['Рено',2]] as const){
       await dialog.getByRole('button',{name,exact:true}).tap();await seat(i).tap()
+      if(i===1)await capture('12-seating-placed')
     }
     await click(page,'Проверить рассадку')
     await expect(dialog).toHaveCount(0)

@@ -26,6 +26,14 @@
 .plan-ghost {width:105px;height:90px}
 .plan-status {min-height:1.4em;font:14px/1.4 system-ui,sans-serif;color:#65482c}
 .plan-controls,.plan-confirm {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+@media (min-width:900px) and (min-height:600px) {
+  .game-shell .modal:has(.plan-game) {width:min(760px,calc(100vw - 32px));max-width:none}
+  .plan-game {grid-template-columns:minmax(0,360px) minmax(0,1fr);align-items:start}
+  .plan-game > .puzzle-instruction,.plan-game > .plan-status,.plan-game > .plan-controls,
+  .plan-game > .plan-confirm,.plan-game > .game-action {grid-column:1 / -1}
+  .plan-game > .plan-board {grid-column:1;grid-row:2}
+  .plan-game > .plan-tray {grid-column:2;grid-row:2;grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .plan-confirm,.puzzle-feedback {padding:8px;border:1px solid #a87b4b;background:#f3dfbc;color:#5e351f}
 .seating-table {position:relative;width:min(100%,380px);aspect-ratio:1;margin:auto;
   background:#533422 url('/game-villa-table.webp') center/contain no-repeat;border:1px solid #9a734a;border-radius:3px}

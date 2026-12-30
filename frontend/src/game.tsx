@@ -6,6 +6,10 @@ import { Modal } from './components'
 import { SceneViewer, SceneCrop, detailRect, portraitRect } from './game-scene'
 import { GameAtlas } from './game-atlas'
 import { PuzzleForm } from './game-puzzles'
+import { ClassicGames, LockOpened } from './minigames/ClassicGames'
+import { BrushReveal } from './minigames/BrushReveal'
+import { RouteMap } from './minigames/RouteMap'
+import { ArchiveDrawers, EvidenceDomino } from './minigames/InvestigationGames'
 import { chapterUI, chapterPuzzle, firstChapterSlug } from './chapter-ui'
 import type { GameAction, GameObject, GameResult, GameState } from './game-types'
 import './game.css'
@@ -28,6 +32,12 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
   const [game,setGame]=useState<GameState|null>(null),[playing,setPlaying]=useState(false)
   const [panel,setPanel]=useState<Panel>(null),[selected,setSelected]=useState('')
   const [notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+  const [lockOpened,setLockOpened]=useState(false)
+  useEffect(()=>{
+    if(!lockOpened)return
+    const timer=setTimeout(()=>setLockOpened(false),650)
+    return()=>clearTimeout(timer)
+  },[lockOpened])
   const [hint,setHint]=useState(''),[answers,setAnswers]=useState<Record<string,string|string[]>|null>(null)
   const [finalNote,setFinalNote]=useState(''),[readNotes,setReadNotes]=useState(0)
   const [chapterComplete,setChapterComplete]=useState(false)
@@ -184,7 +194,16 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
     if(r){setHint('');setSelected('')
       if(r.game.active)return
       sessionStorage.removeItem('game-puzzle:'+game!.chapter.id+':'+active.id)
-      if(active.puzzle.id===ui?.finalPuzzle?.id)setFinalNote(r.game.notes.find(n=>n.id===ui.finalPuzzle?.note)?.text||'')
+      sessionStorage.removeItem('game-puzzle:'+game!.chapter.id+':'+active.puzzle.id)
+      if(active.puzzle.id==='villa-seating-puzzle')sessionStorage.removeItem('game-puzzle:belmor-2:villa-seating')
+      if(active.puzzle.id==='villa-plan-puzzle')sessionStorage.removeItem('mini-plan:villa')
+      if(active.puzzle.id==='ch03-route-p')sessionStorage.removeItem('game-puzzle:ch03:ch03-route')
+      if(active.puzzle.id==='ch03-draft-p')sessionStorage.removeItem('game-puzzle:ch03:ch03-draft')
+      sessionStorage.removeItem('ch04-draft:'+active.puzzle.id)
+      sessionStorage.removeItem('mini-links:'+active.puzzle.id)
+      sessionStorage.removeItem('mini-cargo:'+active.puzzle.id)
+      if(game!.chapter.slug==='belmor'&&active.puzzle.id==='lock'){setNotice('');setLockOpened(true)}
+      else if(active.puzzle.id===ui?.finalPuzzle?.id)setFinalNote(r.game.notes.find(n=>n.id===ui.finalPuzzle?.note)?.text||'')
       else setNotice(r.message)}
   }
   const item=game.items.find(i=>i.id===selected)
@@ -195,6 +214,13 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
       :'Продолжи расследование в доступных локациях.')
   const shortcut=ui?.guideShortcut
   const chronology=game.scene.objects.find(o=>o.id===shortcut?.object&&o.available&&!o.done)
+  const guideObject=game.scene.objects.find(o=>o.id===game.guide?.target&&o.available&&!o.done)
+  const guideTravel=guideObject?.kind==='travel'&&!game.focus&&
+    !(portrait?guideObject.portrait_hud:guideObject.landscape_hud)?guideObject:null
+  // Some objects share the same artwork, such as the station clock and
+  // timetable. Offer the next action directly once the first was inspected.
+  const guideOverlay=guideObject?.kind==='puzzle'&&game.scene.objects.some(o=>o.done&&o.kind==='inspect'&&
+    o.parent===guideObject.parent&&o.rect.every((v,i)=>v===guideObject.rect[i]))?guideObject:null
   const receipt=game.notes.find(n=>n.id===ui?.receipt?.note)
   const readReceipt=()=>{
     if(!receipt)return
@@ -284,6 +310,10 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
             {ui?.results&&game.finished&&<button className="game-plain" onClick={()=>setChapterComplete(true)}>Результаты</button>}
           {!game.focus&&shortcut&&game.guide?.id===shortcut.guide&&chronology&&<button className="chronology-action"
             disabled={busy} onClick={()=>interact(chronology)}>{shortcut.label}</button>}
+          {(guideTravel||guideOverlay)&&<button className="scene-next-action" disabled={busy}
+            onClick={()=>void interact((guideTravel||guideOverlay)!)}>
+            {guideTravel?'Перейти · ':'Открыть · '}{(guideTravel||guideOverlay)!.label}
+          </button>}
           {ready&&next?.slug&&<button className="villa-depart" disabled={busy} onClick={async()=>{
             if(!game.departed){const r=await action({kind:'depart'});if(!r)return}
             await switchChapter(next.slug!)
@@ -295,6 +325,7 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
         </nav>
       </div>
     </main>}
+    {playing&&lockOpened&&<LockOpened/>}
     {playing&&!active&&!panel&&notice&&<div className={'game-toast '+(ui?.themeClass||'')} role="status">{notice}<button onClick={()=>setNotice('')} aria-label="Закрыть сообщение">×</button></div>}
     {playing&&error&&!active&&!detail&&!panel&&<div className="game-toast game-toast-error" role="alert">{error}
       <button onClick={()=>{setError('');reload()}} aria-label="Закрыть ошибку">×</button></div>}
@@ -322,7 +353,15 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
       {error&&<p role="alert" className="game-error">{error}</p>}
     </Modal>}
     {active?.type==='puzzle'&&!panel&&!reading&&<Modal title={active.puzzle.title} onClose={closeActive}>
-      {PuzzleComponent?<PuzzleComponent key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
+      {active.puzzle.brush?<BrushReveal key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve}
+        onBrush={async cells=>!!(await action({kind:'brush',target:active.puzzle.id,answer:cells}))}/>
+        :game.chapter.slug==='belmor'&&['assemble','photo','lock','schedule','chronology'].includes(active.puzzle.id)
+          &&(active.puzzle.id!=='schedule'||active.puzzle.kind==='timetable')
+          ?<ClassicGames key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
+        :active.puzzle.id==='ch03-route-p'?<RouteMap key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
+        :active.puzzle.id==='ch08-origin'?<ArchiveDrawers key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
+        :active.puzzle.id==='ch08-motive'?<EvidenceDomino key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
+        :PuzzleComponent?<PuzzleComponent key={active.id} puzzle={active.puzzle} busy={busy} onSolve={solve} onEdit={()=>setError('')}/>
         :['order','code','choice','match','cipher','photo','timetable'].includes(active.puzzle.kind)
           ?<PuzzleForm key={active.id} puzzle={active.puzzle} busy={busy} draftKey={'game-puzzle:'+game.chapter.id+':'+active.id} onSolve={solve}/>
           :<p role="alert">Этот тип головоломки недоступен.</p>}

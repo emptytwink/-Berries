@@ -83,6 +83,23 @@
   display: block; background: #f6e5c4; padding: 12px 16px;
   font-family: Georgia,serif; min-height: 44px;
 }
+.chapter-ch03.ch03-puzzle .ch03-scraps {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px;
+}
+.chapter-ch03.ch03-puzzle button.ch03-scrap-stack {
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 0;
+  max-width: 100%; padding: 0; border: 0; border-radius: 0;
+  background: transparent; cursor: grab; touch-action: none;
+}
+.chapter-ch03.ch03-puzzle .ch03-scrap-stack .ch03-scrap {
+  display: grid; align-items: center; max-width: 100%; text-align: left;
+}
+.chapter-ch03.ch03-puzzle button.ch03-scrap-stack.is-selected,
+.chapter-ch03.ch03-puzzle button.ch03-scrap-stack[data-preview="true"] {
+  outline: 2px solid #e8c485; outline-offset: 3px; box-shadow: none; background: transparent;
+}
+.chapter-ch03.ch03-puzzle button.ch03-scrap-stack[data-preview="true"] { outline-color: #9ac294; }
+.chapter-ch03.ch03-puzzle button.ch03-scrap-stack[data-pointer-dragging="true"] { cursor: grabbing; }
 .chapter-ch03 .ch03-controls, .chapter-ch03 .ch03-times { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .chapter-ch03 .ch03-route-map {
   position: relative; display: grid; gap: 20px; margin: 14px 0;
@@ -247,3 +264,4 @@
     padding-top: 10px;
   }
 }
+.chapter-ch03 [data-drag-over] { outline: 2px solid #48704d; outline-offset: -2px; background-color: #d6e0bf; }

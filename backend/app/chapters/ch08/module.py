@@ -343,7 +343,7 @@ def build_guides():
             "Открой головоломку после сбора источников." if obj.kind == "puzzle" else
             "Осмотри указанный объект.")
         result.append(dict(id=key, scene=scene.id, target=obj.id, goal=goal,
-            hints=["Перейди в локацию «"+scene.title+"».", verb,
+            hints=["Найди «"+obj.label+"» на этой сцене.", verb,
                    "Выбери «"+obj.label+"»."],
             done=[done], requires=previous.copy(), optional=optional))
         previous = [done]

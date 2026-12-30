@@ -1,0 +1,100 @@
+.route-map-game {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  color: #49321c;
+}
+.route-map-game p { margin: 0; }
+.route-map-note {
+  display: grid;
+  gap: 3px;
+  padding: 10px 14px;
+  border: 1px solid #b99a69;
+  background: #f7e8c9;
+  font-family: Georgia, serif;
+}
+.route-map-instruction, .route-map-status { color: #70583b; font-size: 14px; }
+.route-map-board {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(64px, .75fr) minmax(40px, 1fr) minmax(100px, 1.3fr);
+  grid-template-rows: repeat(var(--route-rows), minmax(56px, auto));
+  align-items: stretch;
+  gap: 8px 0;
+  padding: 10px;
+  border: 2px solid #795632;
+  border-radius: 6px;
+  background: #e8d4ad;
+  isolation: isolate;
+}
+.route-map-art {
+  grid-column: 2;
+  grid-row: 1 / span var(--route-rows);
+  overflow: hidden;
+  min-width: 0;
+  border-radius: 3px;
+}
+.route-map-art svg { display: block; width: 100%; height: 100%; }
+.route-map-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  z-index: 1;
+  pointer-events: none;
+}
+.route-map-live {
+  visibility: hidden;
+  stroke: #805026;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 6 4;
+}
+.route-map-node {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px;
+  border: 1px solid #a68a62;
+  border-radius: 4px;
+  background: #f6e8cb;
+  color: #49321c;
+  font: 600 14px/1.2 system-ui, sans-serif;
+  text-align: left;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.route-map-node--time { justify-content: space-between; }
+.route-map-node--place { flex-direction: row-reverse; justify-content: space-between; }
+.route-map-node > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.route-map-node small { display: block; color: #70583b; font-size: 12px; }
+.route-map-dot {
+  display: block;
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #f7ecd5;
+  border-radius: 50%;
+  background: #805026;
+  box-shadow: 0 0 0 1px #805026;
+}
+.route-map-node[aria-pressed="true"], .route-map-node[data-over="true"] {
+  outline: 2px solid #48704d;
+  outline-offset: -2px;
+  background: #dce5cb;
+}
+.route-map-node[data-assigned="true"] .route-map-dot { background: #48704d; }
+.route-map-game :focus-visible { outline: 3px solid #805124; outline-offset: 2px; }
+.route-map-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.route-map-actions button { min-height: 44px; }
+@media (max-width: 380px) {
+  .route-map-board { grid-template-columns: minmax(60px, .75fr) minmax(26px, .7fr) minmax(92px, 1.3fr); padding: 6px; }
+  .route-map-node { padding: 4px; font-size: 13px; gap: 3px; }
+  .route-map-dot { flex-basis: 11px; width: 11px; height: 11px; }
+}

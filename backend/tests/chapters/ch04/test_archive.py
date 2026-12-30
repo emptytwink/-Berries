@@ -78,6 +78,21 @@ def test_wrong_answers_do_not_advance():
     assert act(st, "hint", "ch04-compare")
     act(st, "solve", "ch04-compare", answer=list(reversed(correct)))
 
+def test_evidence_feedback_names_the_section_without_revealing_answers():
+    st = to_table()
+    act(st, "interact", "ch04-read")
+    act(st, "solve", "ch04-read", answer=PUZZLES[0].answer)
+    act(st, "interact", "ch04-compare")
+    answer = PUZZLES[1].answer
+    cases = [(["i-room", *answer[1:]], "Проверь выбранные строки документов."),
+             ([*answer[:4], "inventory-receipt", *answer[5:]], "Проверь связи между источниками."),
+             ([*answer[:-1], "guilt"], "Сверь вывод с содержанием документов.")]
+    for wrong, message in cases:
+        with pytest.raises(HTTPException) as exc:
+            act(st, "solve", "ch04-compare", answer=wrong)
+        assert exc.value.detail == message
+    act(st, "solve", "ch04-compare", answer=answer)
+
 def test_stars_optional_catalogue_and_timer(monkeypatch):
     st = to_table()
     main_line(st)

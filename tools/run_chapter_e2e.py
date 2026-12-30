@@ -34,9 +34,10 @@ def wait_for(url, process):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["game", "villa", "mobile", "chapter", "integration", "audit", "all"], default="game")
+    parser.add_argument("--suite", choices=["game", "villa", "mobile", "chapter", "integration", "audit", "minigames", "all"], default="game")
     parser.add_argument("--chapter", help="Two-digit chapter number for the chapter suite")
     parser.add_argument("--browser", choices=["chromium", "webkit"], default="chromium")
+    parser.add_argument("--grep", help="Run only matching Playwright test titles")
     parser.add_argument("--backend-port", type=int)
     parser.add_argument("--frontend-port", type=int)
     args = parser.parse_args()
@@ -64,7 +65,7 @@ def main():
     env = os.environ.copy()
     env.pop("TEST_DATABASE_URL", None)
     env.pop("VILLA_WAIT_SECONDS", None)
-    for key in ("E2E_FIXTURE_CHAPTERS", "E2E_FIXTURE_TARGET", "E2E_FIXTURE_INTEGRATION"):
+    for key in ("E2E_FIXTURE_CHAPTERS", "E2E_FIXTURE_TARGET", "E2E_FIXTURE_INTEGRATION", "E2E_FIXTURE_PUBLISH_ALL"):
         env.pop(key, None)
     if args.suite == "integration":
         env.update(E2E_FIXTURE_CHAPTERS="03,04", E2E_FIXTURE_INTEGRATION="1")
@@ -72,6 +73,8 @@ def main():
         target = int(args.chapter)
         env.update(E2E_FIXTURE_CHAPTERS=",".join(f"{n:02}" for n in range(3,target)),
                    E2E_FIXTURE_TARGET=str(target))
+    elif args.suite == "minigames":
+        env.update(E2E_FIXTURE_TARGET="9", E2E_FIXTURE_PUBLISH_ALL="1")
     env.update({
         "DATABASE_URL": "sqlite:///" + (run / "lavberries-e2e-session.db").as_posix(),
         "UPLOAD_DIR": str(run / "uploads"), "E2E_ISOLATED": "1",
@@ -100,7 +103,7 @@ def main():
             processes.append(server)
             wait_for(api + "/health", server)
             dist = str(run / "dist")
-            config = ["--config", "vite.e2e.config.ts"] if args.suite in ("chapter", "integration") else []
+            config = ["--config", "vite.e2e.config.ts"] if args.suite in ("chapter", "integration", "minigames") else []
             subprocess.run(["node", "node_modules/vite/bin/vite.js", "build",
                 *config, "--outDir", dist], cwd=ROOT / "frontend", env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
             vite = subprocess.Popen(["node", "node_modules/vite/bin/vite.js", "preview",
@@ -117,6 +120,8 @@ def main():
                 "chapter": [rf"chapters[\\/]ch{args.chapter}"] if args.chapter else [],
                 "integration": ["chapter-integration.spec.ts"],
                 "audit": ["full-game-mobile.spec.ts"],
+                "minigames": [r"chapters[\\/]ch03", r"chapters[\\/]ch05",
+                              r"chapters[\\/]ch06", r"chapters[\\/]ch08"],
             }
             selected = ["game", "villa", "mobile"] if args.suite == "all" else [args.suite]
             if args.suite == "all" and (ROOT / "frontend" / "tests" / "chapters").is_dir():
@@ -125,7 +130,8 @@ def main():
             result = 0
             for suite in selected:
                 options = ["chapters"] if suite == "chapter" and not args.chapter else suites[suite]
-                result = max(result, subprocess.call(base + options, cwd=ROOT / "frontend", env=env))
+                filters = ["--grep", args.grep] if args.grep else []
+                result = max(result, subprocess.call(base + options + filters, cwd=ROOT / "frontend", env=env))
             return result
         finally:
             for process in reversed(processes):

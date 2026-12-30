@@ -208,6 +208,11 @@ GUIDE = [
 CHAPTER = ChapterModule(
     slug="ch03", number=3, previous="villa", locations="Гранд-отель, набережная, стол с уликами",
     framed=True, puzzle_handlers=HANDLERS,
+    travel_goals={"ch03-hall":"Вернись в холл гранд-отеля.",
+                  "ch03-counter":"Перейди к стойке регистрации.",
+                  "ch03-promenade":"Перейди на набережную.",
+                  "ch03-meeting":"Перейди к месту встречи на набережной.",
+                  "ch03-desk":"Перейди к столу с уликами."},
     chapter=Chapter(
         id="ch03", story="Убийство на Ривьере", title="Чужое имя",
         description="Инспектор просит выяснить личность издателя Равеля.", published=False,

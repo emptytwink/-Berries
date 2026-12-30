@@ -135,6 +135,8 @@ def test_all_nine_chapters_from_start_to_finish(seed, monkeypatch, sandbox):
                         if feature in points:
                             a, b = points[feature]
                             answer = [puzzle.answer[0], "a:"+a, "b:"+b, *puzzle.answer[1:]]
+                    if puzzle.id == "ch06-mark":
+                        action("brush", puzzle.id, answer=[str(i) for i in range(20)])
                     action("solve", obj.id, answer=answer)
         else:
             raise AssertionError((slug, "iteration limit"))

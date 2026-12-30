@@ -93,3 +93,4 @@
 @media (prefers-reduced-motion: reduce) {
   .chapter-ch07 .ch07-puzzle * { animation: none; transition: none; }
 }
+.chapter-ch07 [data-ch07-slot][data-preview] { outline: 2px solid #48704d; outline-offset: -2px; background-color: #d6e0bf; }

@@ -52,3 +52,4 @@
 .ch09-interview-options label:has(input:checked) { background: #e6d3ac; color: #292016; }
 .ch09-interview-history { margin: 0; padding-left: 1.4rem; }
 .ch09-interview-history li { padding: .35rem 0; }
+.ch09-row[data-preview] { outline: 2px solid #48704d; outline-offset: -2px; background: #d6e0bf; }

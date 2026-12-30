@@ -93,7 +93,25 @@ def check(p: Puzzle, answer: str | list[str] | None) -> bool:
         return len(answer) == len(p.answer) and set(answer) == set(p.answer)
     return answer == p.answer
 
-HANDLERS = {"ch04-archive": PuzzleHandler(PublicArchive, project, validate, check)}
+def feedback(p: Puzzle, answer: str | list[str] | None) -> str:
+    if p.config["public"]["mode"] != "evidence" or not isinstance(answer, list):
+        return p.error_message
+    data = project(p)
+    groups = [({line.id for doc in data.documents for line in doc.lines},
+               "Проверь выбранные строки документов."),
+              ({link.id for link in data.links}, "Проверь связи между источниками."),
+              ({item.id for item in data.conclusions}, "Сверь вывод с содержанием документов.")]
+    if len(answer) != len(p.answer) or not all(isinstance(item, str) for item in answer):
+        return p.error_message
+    actual, expected = set(answer), set(p.answer)
+    if actual - set().union(*(ids for ids, _ in groups)):
+        return p.error_message
+    for ids, message in groups:
+        if actual & ids != expected & ids:
+            return message
+    return p.error_message
+
+HANDLERS = {"ch04-archive": PuzzleHandler(PublicArchive, project, validate, check, feedback=feedback)}
 
 def puzzle(id, title, prompt, mode, answer, public, hints, error):
     return Puzzle(id=id, kind="ch04-archive", title=title, prompt=prompt,

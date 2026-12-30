@@ -47,6 +47,38 @@ async function board(page: Page, id: string, values: string[], title: string) {
   await object(page,id+'-board')
   const d=page.getByRole('dialog')
   await expect(d.getByRole('heading',{name:title,exact:true})).toBeVisible()
+  if(id==='origin') {
+    for(let i=0;i<4;i++) {
+      await d.locator('.mini-doc-card').nth(i).click()
+      await d.locator('[data-drawer="'+values[i]+'"]').click()
+      if(i===0) {
+        await d.getByRole('button',{name:'Отменить ход'}).click()
+        await expect(d.locator('[data-drawer="'+values[i]+'"]')).toContainText('Пусто')
+        await d.locator('.mini-doc-card').nth(i).click()
+        await d.locator('[data-drawer="'+values[i]+'"]').click()
+        await page.reload()
+        await expect(d.getByRole('heading',{name:title,exact:true})).toBeVisible()
+        await expect(d.locator('[data-drawer="'+values[i]+'"]')).not.toContainText('Пусто')
+      }
+    }
+    for(let i=4;i<values.length;i++) await d.locator('.game-field select').nth(i-4).selectOption(values[i])
+    await page.route('**/api/v1/game/ch08/action*',route=>route.abort('failed'),{times:1})
+    await d.getByRole('button',{name:'Проверить сортировку'}).click()
+    await expect(d.getByRole('alert')).toContainText('Нет связи с сервером')
+    await d.getByRole('button',{name:'Проверить сортировку'}).click()
+    await expect(d).toHaveCount(0)
+    return
+  }
+  if(id==='motive') {
+    for(let i=0;i<4;i++) {
+      await d.locator('[data-doc-id="'+values[i]+'"]').click()
+      await d.locator('[data-link-slot="'+i+'"]').click()
+    }
+    await d.locator('.game-field select').selectOption(values[4])
+    await d.getByRole('button',{name:'Проверить связи'}).click()
+    await expect(d).toHaveCount(0)
+    return
+  }
   const fields=d.locator('.ch08-slot select')
   if(id==='meeting') {
     const options=()=>fields.evaluateAll(selects=>selects.map(s=>Array.from((s as HTMLSelectElement).options).map(o=>o.value)))
@@ -139,7 +171,7 @@ test('мобильные размеры и крупный план докуме�
         await object(page,'motive-board',true)
         const d=page.getByRole('dialog')
         await expect(d.getByRole('heading',{name:'Собери мотив'})).toBeVisible()
-        await d.locator('.ch08-card').last().tap()
+        await d.locator('.mini-doc-card').last().tap()
         expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(w)
         if(process.env.GAME_SCREENSHOT_DIR) {
           mkdirSync(process.env.GAME_SCREENSHOT_DIR,{recursive:true})

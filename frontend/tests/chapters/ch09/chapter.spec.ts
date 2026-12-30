@@ -59,8 +59,8 @@ async function shot(page: Page, name: string) {
 
 test.describe('указатель и касания сцены',()=>{
   test.use({hasTouch:true})
-  for (const viewport of [{width:1366,height:900},{width:390,height:844}]) {
-    test('объекты стола открываются касанием '+viewport.width,async({page,request})=>{
+  for (const viewport of [{width:1366,height:900},{width:390,height:844},{width:390,height:664}]) {
+    test('объекты стола открываются касанием '+viewport.width+'×'+viewport.height,async({page,request})=>{
     test.setTimeout(120000)
     await page.setViewportSize(viewport)
     await open(page,request)
@@ -74,8 +74,16 @@ test.describe('указатель и касания сцены',()=>{
     }
     for (const [id,label] of [['inventory','Опись 1928 года'],['exhibit','Выставочная запись 1930 года'],
       ['receipt','Квитанция 1931 года'],['letter','Письмо семьи Леклер'],['papers','Документы Делорма'],
-      ['claim','Заявление Делорма'],['morel','Показание Мореля'],['entrylog','Журнал швейцара']]) {
+      ['claim','Заявление Делорма'],['morel','Показание Мореля'],['entrylog','Журнал швейцара'],['plan','План коридора']]) {
       const object=page.locator('[data-scene-object="ch09-'+id+'"]')
+      if(id==='plan') {
+        const scene=page.locator('.scene-viewer')
+        await expect.poll(async()=>{
+          const [target,view]=await Promise.all([object.boundingBox(),scene.boundingBox()])
+          return !!target&&!!view&&target.x>=view.x-1&&target.y>=view.y-1&&
+            target.x+target.width<=view.x+view.width+1&&target.y+target.height<=view.y+view.height+1
+        }).toBeTruthy()
+      }
       if(viewport.width===390)await object.tap();else await object.click()
       const d=page.getByRole('dialog')
       await expect(d.getByRole('heading',{name:label,exact:true})).toBeVisible()
@@ -127,6 +135,19 @@ for (const device of ['iPhone 13','iPad Pro 11'] as const) {
       await pick(page,'Финальная доска')
       await shot(page,device+'-board')
       d=page.getByRole('dialog')
+      const firstLink=d.locator('[data-link-row]').first()
+      await firstLink.locator('summary').click()
+      const card=firstLink.locator('.ch09-chips button').first()
+      await card.scrollIntoViewIfNeeded()
+      const box=(await card.boundingBox())!
+      const firstValue=await firstLink.locator('select option').nth(1).getAttribute('value')
+      await page.mouse.move(box.x+box.width/2,box.y+box.height/2)
+      await page.mouse.down()
+      await page.mouse.move(box.x+box.width/2+12,box.y+box.height/2,{steps:4})
+      await page.mouse.up()
+      await expect(firstLink.locator('select')).toHaveValue(firstValue!)
+      await page.reload()
+      await expect(firstLink.locator('select')).toHaveValue(firstValue!)
       for (const [i,v] of ['sale','papers','morel','claim','sources','sequence'].entries())
         await d.locator('select').nth(i).selectOption(v)
       for (const [w,h] of [[320,568],[375,667],[390,844],[430,932],[768,1024],[820,1180],[1024,768],[1440,900],[844,390],[1194,834]]) {

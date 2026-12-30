@@ -14,6 +14,7 @@ class PuzzleHandler:
     check: Callable[[Puzzle, str | list[str] | None], bool]
     verified: Callable[[Puzzle, str | list[str] | None], dict[str, str]] | None = None
     reveal: Callable[[Puzzle, dict[str, str]], dict[str, Any]] | None = None
+    feedback: Callable[[Puzzle, str | list[str] | None], str] | None = None
 
 
 @dataclass(frozen=True)

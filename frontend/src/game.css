@@ -344,17 +344,44 @@
 .scene-travel-actions {position:absolute;z-index:2;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 54px);display:grid;gap:6px;justify-items:end;pointer-events:none}
 .scene-travel-button {display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 10px;border:1px solid #d5b68180;border-radius:5px;background:#302219e8;color:#ffe7b9;font:600 13px/1.2 system-ui,sans-serif;pointer-events:auto}
 .scene-travel-button.travel-hint {box-shadow:0 0 18px 5px #ffd17a80}
+.scene-travel-button[data-next-object=true] {border-color:#e4bd7d;background:#493522}
 .villa-depart {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:8px 12px;border:1px solid #e6c286;border-radius:5px;background:#d8aa62;color:#281b13;font:700 14px/1.2 system-ui,sans-serif;white-space:nowrap}
 .chronology-action {display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 12px;
   border:1px solid #e6c286;border-radius:5px;background:#d8aa62;color:#281b13;font:700 14px/1.2 system-ui,sans-serif}
 .game-guidance:has(.chronology-action) {flex-wrap:wrap}
 .game-guidance:has(.chronology-action) .goal-copy {flex:1}
+.scene-next-action {display:inline-flex;align-items:center;justify-content:center;min-height:44px;
+  padding:8px 12px;border:1px solid #d5b681;border-radius:5px;background:#4b3525;
+  color:#ffe7b9;font:600 14px/1.2 system-ui,sans-serif}
+.game-guidance:has(.scene-next-action) {flex-wrap:wrap}
+.game-guidance:has(.scene-next-action) .goal-copy {flex:1}
 @media(max-width:600px) {
   .is-playing .game-hud-bottom {align-items:stretch;flex-direction:column;gap:5px}
   .is-playing .game-guidance {max-width:none;justify-content:space-between}
   .is-playing .game-dock {align-self:flex-end}
   .is-playing .game-guidance:has(.villa-depart) {flex-wrap:wrap}
   .is-playing .chronology-action {width:100%}
+  .is-playing .scene-next-action {width:100%}
+}
+@media(max-width:600px) and (orientation:portrait) {
+  .is-playing .game-play {
+    display:flex; flex-direction:column; box-sizing:border-box;
+    padding-top:calc(58px + env(safe-area-inset-top)); background:#21170f;
+  }
+  .is-playing .scene-viewer {
+    position:relative; inset:auto; flex:1 1 0%; min-height:0; height:auto;
+  }
+  .is-playing .scene-travel-actions {
+    position:relative; inset:auto; display:flex; flex:0 0 auto; flex-wrap:wrap;
+    justify-content:center; padding:4px 9px; background:#21170f;
+  }
+  .is-playing .scene-travel-actions:empty {display:none}
+  .is-playing .game-hud-bottom {
+    position:relative; inset:auto; flex:0 0 auto;
+    padding:6px max(9px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(9px,env(safe-area-inset-left));
+    background:#21170f;
+  }
+  .is-playing .game-toast {top:calc(60px + env(safe-area-inset-top));bottom:auto}
 }
 @media(prefers-reduced-motion:reduce) {
   .is-playing .scene-hit[data-guide-target="true"]::after {animation:none}

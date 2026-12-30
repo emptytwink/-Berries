@@ -1,14 +1,12 @@
 import type { ChapterUI, ChapterPuzzleProps } from '../../chapter-ui'
 import { PlanPuzzle } from '../../game-plan'
-import { SeatingPuzzle, EvidencePuzzle, DeductionPuzzle } from '../../game-villa-puzzles'
+import { EvidencePuzzle, DeductionPuzzle } from '../../game-villa-puzzles'
+import { Seating } from './Seating'
 import { VillaAtlas } from './Atlas'
 import '../../game-villa.css'
 
 function Plan({ puzzle, busy, onSolve, onEdit }: ChapterPuzzleProps) {
   return puzzle.plan ? <PlanPuzzle plan={puzzle.plan} busy={busy} onSolve={onSolve} onEdit={onEdit}/> : <p role="alert">План недоступен.</p>
-}
-function Seating({ puzzle, busy, onSolve }: ChapterPuzzleProps) {
-  return <SeatingPuzzle puzzle={puzzle} busy={busy} onSolve={onSolve}/>
 }
 function Evidence({ puzzle, busy, onSolve, onEdit }: ChapterPuzzleProps) {
   return <EvidencePuzzle puzzle={puzzle} busy={busy} onSolve={onSolve} onEdit={onEdit}/>

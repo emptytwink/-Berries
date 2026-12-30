@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { startGame, world, shot, dismissTips, menuItem, solvePlatformSchedule, solveGuestLedger } from './adventure-helpers'
+import { startGame, world, shot, dismissTips, menuItem, solvePlatformSchedule, solveGuestLedger, solveRivieraPhoto } from './adventure-helpers'
 
 if(process.env.GAME_VIEWPORT){
   const [width,height]=process.env.GAME_VIEWPORT.split('x').map(Number)
@@ -108,8 +108,7 @@ for(const optional of [true,false])test('первая глава через об
   if(optional){
     await menuItem(page,'Помощь');await click('Доступные объекты сцены')
     await click('Фотография Ривьеры');await shot(page,'05a-photo')
-    for(let i=1;i<=4;i++){await click(String(i));await click('Место '+i)}
-    await click('Проверить сборку')
+    await solveRivieraPhoto(dialog)
   }
   await world(page);await world(page)
   await expect(dialog.getByRole('heading',{name:'Шкатулка с обрывками'})).toBeVisible()
@@ -148,7 +147,7 @@ for(const optional of [true,false])test('первая глава через об
   await world(page)
   await expect(dialog.getByRole('heading',{name:'Замок шкатулки'})).toBeVisible()
   await shot(page,'14-lock')
-  const disc=await dialog.locator('.lock-disc').first().boundingBox()
+  const disc=await dialog.getByRole('slider',{name:'Диск 1'}).boundingBox()
   expect(disc).toBeTruthy()
   const cx=disc!.x+disc!.width/2,cy=disc!.y+disc!.height/2,r=disc!.width*0.35
   await page.mouse.move(cx,cy-r);await page.mouse.down()

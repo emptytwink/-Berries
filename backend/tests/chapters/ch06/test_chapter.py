@@ -84,7 +84,7 @@ def player(seed, monkeypatch):
     return Player(), client
 
 
-def reach_request(p):
+def reach_mark(p):
     p.click("journal")
     p.ok("interact", "enter")
     p.click("curator")
@@ -104,11 +104,41 @@ def reach_request(p):
     assert p.action("interact", "mark-object").status_code == 403
     p.click("plate")
     p.click("mark-object")
+
+
+def reach_request(p):
+    reach_mark(p)
     assert p.action("solve", "mark-object", answer="Л-28-41").status_code == 400
+    assert p.action("solve", "mark-object", answer="Л-28-14").status_code == 400
+    p.ok("brush", "mark", answer=[str(i) for i in range(20)])
     p.ok("solve", "mark-object", answer="Л-28-14")
     p.ok("interact", "reverse-gallery")
     p.click("curator")
     p.ok("talk", "curator", choice="photo")
+
+
+def test_brush_coverage_is_private_persistent_and_validated(player):
+    p, client = player
+    assert p.action("brush", "mark", answer=["6"]).status_code == 403
+    reach_mark(p)
+    brush = p.game["active"]["puzzle"]["brush"]
+    assert brush == {"columns": 5, "rows": 4, "cleared": [], "complete": False}
+    for bad in ([], ["20"], ["-1"], ["06"], ["1", "x"], "6"):
+        assert p.action("brush", "mark", answer=bad).status_code == 400
+    p.ok("brush", "mark", answer=["6", "7", "8", "6"])
+    assert p.game["active"]["puzzle"]["brush"]["cleared"] == [6, 7, 8]
+    assert "inscription" not in p.game["active"]["puzzle"]["brush"]
+    p.restore()
+    assert p.game["active"]["puzzle"]["brush"]["cleared"] == [6, 7, 8]
+    version = p.game["version"]
+    p.ok("brush", "mark", answer=["11", "12", "13"])
+    brush = p.game["active"]["puzzle"]["brush"]
+    assert brush["complete"] and brush["inscription"] == "Л-28-14"
+    stale = client.post(p.base+"/action", json={"kind":"brush", "target":"ch06-mark",
+        "answer":["0"], "version":version})
+    assert stale.status_code == 409
+    p.ok("solve", "mark-object", answer="Л-28-14")
+    assert p.action("brush", "mark", answer=["0"]).status_code == 403
 
 
 def test_wait_restore_main_without_optional_and_single_award(player, monkeypatch):

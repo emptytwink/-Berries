@@ -40,17 +40,20 @@ export function ArchivePuzzle({ puzzle, busy, onSolve, onEdit }: ChapterPuzzlePr
         onClick={() => submit(draft.order)}>Проверить хронологию</button>}
     </>}
     {mode === 'evidence' && <>
+      <p>Выбери по одной существенной строке в каждом документе.</p>
       <DocumentDesk documents={docs} selected={draft.lines} onSelect={pickLine} selectable/>
-      <fieldset><legend>Свяжи подтверждающие источники</legend>
+      <p role="status">Строки документов {draft.lines.length} из 4</p>
+      <fieldset><legend>Выбери две связи между источниками</legend>
         {data.links.map(l => <button type="button" key={l.id} aria-pressed={draft.links.includes(l.id)}
           onClick={() => edit({ links: toggle(draft.links, l.id) })}>{l.text}</button>)}
       </fieldset>
+      <p role="status">Связи {draft.links.length} из 2</p>
       <fieldset><legend>Какой вывод следует из записей?</legend>
         {data.conclusions.map(c => <label className="archive-radio" key={c.id}>
           <input type="radio" name="ch04-conclusion" checked={draft.conclusion === c.id}
             onChange={() => edit({ conclusion: c.id })}/>{c.text}</label>)}
       </fieldset>
-      <button type="button" className="archive-primary" disabled={busy || draft.lines.length !== 4 || !draft.conclusion || !draft.links.length}
+      <button type="button" className="archive-primary" disabled={busy || draft.lines.length !== 4 || !draft.conclusion || draft.links.length !== 2}
         onClick={() => submit([...draft.lines, ...draft.links, draft.conclusion])}>Проверить связи и вывод</button>
     </>}
     {mode === 'index' && <>
@@ -73,7 +76,7 @@ export function ArchivePuzzle({ puzzle, busy, onSolve, onEdit }: ChapterPuzzlePr
       <button type="button" className="archive-primary" disabled={busy || !draft.card || draft.features.length !== 2}
         onClick={() => submit([draft.card, ...data.links.filter(l => draft.features.includes(l.id)).map(l => l.id)])}>Связать с записью выставки</button>
     </>}
-    {submitted && <p role="status">Если проверка не прошла, сверь даты, строки и связи с источниками. Можно изменить выбор и повторить.</p>}
+    {submitted && mode !== 'evidence' && <p role="status">Можно изменить выбор и повторить проверку.</p>}
   </div>
 }
 

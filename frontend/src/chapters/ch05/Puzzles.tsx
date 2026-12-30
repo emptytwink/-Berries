@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
 import type { ChapterPuzzleProps } from '../../chapter-ui'
 export { Documents } from './Documents'
@@ -20,7 +20,7 @@ function valid(b:Board,s:Pos) {
   return true
 }
 function advance(b:Board,s:Pos,i:number,n:number):Pos|null {
-  if(n===s[i]||n<0||n>=b.size)return null
+  if(i<0||i>=s.length||!Number.isInteger(n)||n===s[i]||n<0||n>=b.size)return null
   const step=n>s[i]?1:-1
   for(let v=s[i]+step;v!==n+step;v+=step){
     const next=[...s];next[i]=v
@@ -63,12 +63,40 @@ function solution(b:Board,s:Pos):string[] {
 
 export function CargoGrid({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
   const levels=(puzzle.data as unknown as {levels:Board[]}).levels
-  const [level,setLevel]=useState(0),[state,setState]=useState(()=>start(levels[0]))
-  const [history,setHistory]=useState<string[]>([]),[past,setPast]=useState<string[][]>([])
-  const [selected,setSelected]=useState<number|null>(null),[preview,setPreview]=useState<Pos|null>(null)
+  const [saved]=useState(()=>{
+    let level=0,state=start(levels[0]),history:string[]=[],past:string[][]=[]
+    try {
+      const draft=JSON.parse(sessionStorage.getItem('mini-cargo:'+puzzle.id)||'null') as {level:number;history:string[];past:string[][]}|null
+      if(!draft||!Number.isInteger(draft.level)||draft.level<0||draft.level>=levels.length||
+        !Array.isArray(draft.past)||draft.past.length!==draft.level||!Array.isArray(draft.history))return {level,state,history,past}
+      const replay=(board:Board,moves:string[])=>{
+        let s=start(board)
+        for(const entry of moves){
+          const [id,n]=entry.split(':'),i=board.pieces.findIndex(p=>p.id===id)
+          const next=advance(board,s,i,Number(n))
+          if(!next)throw new Error('invalid move')
+          s=next
+        }
+        return s
+      }
+      for(let i=0;i<draft.level;i++)if(!solved(levels[i],replay(levels[i],draft.past[i])))throw new Error('invalid level')
+      state=replay(levels[draft.level],draft.history);level=draft.level;history=draft.history;past=draft.past
+    }catch{/* Ignore an incomplete or obsolete local draft. */}
+    return {level,state,history,past}
+  })
+  const [level,setLevel]=useState(saved.level),[state,setState]=useState(saved.state)
+  const [history,setHistory]=useState<string[]>(saved.history),[past,setPast]=useState<string[][]>(saved.past)
+  const [selected,setSelected]=useState<number|null>(null)
   const [notice,setNotice]=useState(''),[hintLevel,setHintLevel]=useState(0)
   const board=levels[level], boardRef=useRef<HTMLDivElement>(null)
-  const drag=useRef<{i:number;x:number;y:number;position:number;moved:boolean}|null>(null)
+  const drag=useRef<{i:number;pointer:number;el:HTMLButtonElement;x:number;y:number;position:number;
+    cell:number;min:number;max:number;offset:number;target:number;frame:number|null;ghost:HTMLDivElement;
+    point:number;moved:boolean}|null>(null)
+  const settle=useRef<{el:HTMLButtonElement;x:number;y:number}|null>(null)
+  const animation=useRef<Animation|null>(null)
+  useEffect(()=>{
+    try{sessionStorage.setItem('mini-cargo:'+puzzle.id,JSON.stringify({level,history,past}))}catch{/* storage unavailable */}
+  },[puzzle.id,level,history,past])
   const positions=useMemo(()=>selected===null?[]:Array.from({length:board.size},(_,n)=>n)
     .filter(n=>!!advance(board,state,selected,n)),[board,state,selected])
   function commit(i:number,n:number){
@@ -76,33 +104,86 @@ export function CargoGrid({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
     if(!next)return
     setState(next);setHistory(h=>[...h,board.pieces[i].id+':'+n]);setNotice('');setHintLevel(0);onEdit()
   }
+  const latest=useRef({board,state,commit})
+  latest.current={board,state,commit}
+  function paint() {
+    const d=drag.current
+    if(!d)return
+    d.frame=null
+    const horizontal=latest.current.board.pieces[d.i].axis==='h'
+    const delta=d.point-(horizontal?d.x:d.y)
+    if(!d.moved&&Math.abs(delta)<6)return
+    d.moved=true
+    const offset=Math.max((d.min-d.position)*d.cell,Math.min((d.max-d.position)*d.cell,delta))
+    d.offset=offset;d.target=Math.max(d.min,Math.min(d.max,Math.round(d.position+offset/d.cell)))
+    d.el.style.transform=horizontal?'translate3d('+offset+'px,0,0)':'translate3d(0,'+offset+'px,0)'
+    const snap=(d.target-d.position)*d.cell
+    d.ghost.style.transform=horizontal?'translate3d('+snap+'px,0,0)':'translate3d(0,'+snap+'px,0)'
+  }
+  function finish(drop:boolean) {
+    const d=drag.current
+    if(!d)return
+    if(d.frame!==null)cancelAnimationFrame(d.frame)
+    paint();drag.current=null;d.ghost.remove()
+    try { if(d.el.hasPointerCapture(d.pointer))d.el.releasePointerCapture(d.pointer) } catch { /* detached */ }
+    const target=drop&&d.moved?d.target:d.position
+    const residual=d.offset-(target-d.position)*d.cell
+    const horizontal=latest.current.board.pieces[d.i].axis==='h'
+    d.el.style.transform='';d.el.style.zIndex='';d.el.style.boxShadow=''
+    if(target!==d.position) {
+      settle.current={el:d.el,x:horizontal?residual:0,y:horizontal?0:residual}
+      latest.current.commit(d.i,target)
+    } else if(d.moved&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches&&typeof d.el.animate==='function') {
+      animation.current=d.el.animate([{transform:'translate3d('+(horizontal?d.offset:0)+'px,'+(horizontal?0:d.offset)+'px,0)'},
+        {transform:'translate3d(0,0,0)'}],{duration:220,easing:'ease-out'})
+    }
+  }
+  useLayoutEffect(()=>{
+    const p=settle.current;settle.current=null
+    if(!p||window.matchMedia('(prefers-reduced-motion: reduce)').matches||typeof p.el.animate!=='function')return
+    animation.current=p.el.animate([{transform:'translate3d('+p.x+'px,'+p.y+'px,0)'},{transform:'translate3d(0,0,0)'}],
+      {duration:190,easing:'cubic-bezier(.2,.8,.25,1)'})
+  },[state])
+  useEffect(()=>{
+    const cancel=()=>finish(false)
+    const visibility=()=>{if(document.hidden)cancel()}
+    const second=(e:globalThis.PointerEvent)=>{if(drag.current&&e.pointerId!==drag.current.pointer)cancel()}
+    window.addEventListener('resize',cancel);window.addEventListener('orientationchange',cancel)
+    window.addEventListener('scroll',cancel,true);window.addEventListener('blur',cancel)
+    window.addEventListener('pointerdown',second,true);document.addEventListener('visibilitychange',visibility)
+    return()=>{
+      window.removeEventListener('resize',cancel);window.removeEventListener('orientationchange',cancel)
+      window.removeEventListener('scroll',cancel,true);window.removeEventListener('blur',cancel)
+      window.removeEventListener('pointerdown',second,true);document.removeEventListener('visibilitychange',visibility)
+      cancel();animation.current?.cancel()
+    }
+  },[])
   function down(e:PointerEvent<HTMLButtonElement>,i:number){
-    if(busy||e.button!==0)return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current={i,x:e.clientX,y:e.clientY,position:state[i],moved:false}
+    if(busy||e.button!==0||!e.isPrimary||drag.current||!boardRef.current)return
+    animation.current?.cancel()
+    const el=e.currentTarget,cell=boardRef.current.getBoundingClientRect().width/board.size
+    let min=state[i],max=state[i]
+    while(advance(board,state,i,min-1))min--
+    while(advance(board,state,i,max+1))max++
+    const ghost=document.createElement('div')
+    ghost.className='port-crate-preview';ghost.setAttribute('aria-hidden','true')
+    Object.assign(ghost.style,{left:el.style.left,top:el.style.top,width:el.style.width,height:el.style.height})
+    boardRef.current.appendChild(ghost)
+    drag.current={i,pointer:e.pointerId,el,x:e.clientX,y:e.clientY,position:state[i],cell,min,max,
+      offset:0,target:state[i],frame:null,ghost,point:board.pieces[i].axis==='h'?e.clientX:e.clientY,moved:false}
+    el.style.zIndex='5';el.style.boxShadow='0 5px 12px #291b1455'
+    try{el.setPointerCapture(e.pointerId)}catch{finish(false)}
     setSelected(i);setNotice('')
   }
-  function dragPosition(e:PointerEvent<HTMLButtonElement>):Pos|null {
-    const d=drag.current,el=boardRef.current;if(!d||!el)return null
-    const p=board.pieces[d.i],delta=p.axis==='h'?e.clientX-d.x:e.clientY-d.y
-    if(Math.abs(delta)>6)d.moved=true
-    if(!d.moved)return null
-    const cell=el.getBoundingClientRect().width/board.size
-    const target=Math.round(d.position+delta/cell)
-    let n=d.position
-    const step=target>n?1:-1
-    while(n!==target&&advance(board,state,d.i,n+step))n+=step
-    const next=[...state];next[d.i]=n;return next
-  }
   function moving(e:PointerEvent<HTMLButtonElement>){
-    const next=dragPosition(e)
-    if(next)setPreview(next)
+    const d=drag.current;if(!d||d.pointer!==e.pointerId)return
+    d.point=board.pieces[d.i].axis==='h'?e.clientX:e.clientY
+    if(d.frame===null)d.frame=requestAnimationFrame(paint)
   }
   function up(e:PointerEvent<HTMLButtonElement>){
-    const d=drag.current,next=dragPosition(e)
-    drag.current=null
-    if(d&&next)commit(d.i,next[d.i])
-    setPreview(null)
+    const d=drag.current;if(!d||d.pointer!==e.pointerId)return
+    d.point=board.pieces[d.i].axis==='h'?e.clientX:e.clientY
+    finish(true)
   }
   function undo(){
     if(!history.length)return
@@ -118,10 +199,10 @@ export function CargoGrid({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
     setPast(p=>[...p,history]);setLevel(level+1);setState(start(levels[level+1]))
     setHistory([]);setHintLevel(0);setSelected(null);setNotice('');onEdit()
   }
-  const display=preview||state
+  const display=state
   return <section className="port-cargo">
     <p>{puzzle.prompt}</p><p className="port-caption">Участок {level+1} из {levels.length} · Ходов {history.length}</p>
-    <div className={'port-grid'+(preview?' dragging':'')} ref={boardRef} style={{'--size':board.size} as React.CSSProperties}>
+    <div className="port-grid" ref={boardRef} style={{'--size':board.size} as React.CSSProperties}>
       <span className="port-exit">Выход →</span>
       {board.pieces.map((p,i)=>{
         const x=p.axis==='h'?display[i]:p.x,y=p.axis==='v'?display[i]:p.y
@@ -130,14 +211,13 @@ export function CargoGrid({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
           style={{left:x*100/board.size+'%',top:y*100/board.size+'%',
             width:(p.axis==='h'?p.length:1)*100/board.size+'%',height:(p.axis==='v'?p.length:1)*100/board.size+'%'}}
           onPointerDown={e=>down(e,i)} onPointerMove={moving} onPointerUp={up}
-          onPointerCancel={()=>{drag.current=null;setPreview(null)}}
+          onPointerCancel={()=>finish(false)} onLostPointerCapture={()=>finish(false)}
           onClick={e=>{if(e.detail===0)setSelected(i)}}>
           <span>{p.id}</span><small>{p.axis==='h'?'↔':'↕'}</small>
         </button>
       })}
     </div>
-    <p className="port-caption" aria-live="polite">{preview&&selected!==null?'Ящик '+board.pieces[selected].id+' · позиция '+(preview[selected]+1):
-      selected!==null?'Выбран ящик '+board.pieces[selected].id+'. Выбери позицию или перетащи.':'Выбери ящик и направление движения.'}</p>
+    <p className="port-caption" aria-live="polite">{selected!==null?'Выбран ящик '+board.pieces[selected].id+'. Выбери позицию или перетащи.':'Выбери ящик и направление движения.'}</p>
     {selected!==null&&<div className="port-positions" aria-label="Допустимые позиции">
       {positions.length?positions.map(n=><button type="button" key={n} onClick={()=>commit(selected,n)}>
         {board.pieces[selected].axis==='v'?(n<state[selected]?'↑ Вверх ':'↓ Вниз '):(n<state[selected]?'← ':'→ ')}Позиция {n+1}

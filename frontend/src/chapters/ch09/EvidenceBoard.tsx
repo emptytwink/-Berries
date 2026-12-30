@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChapterPuzzleProps } from '../../chapter-ui'
+import { usePieceDrag } from '../../minigames/usePieceDrag'
 
 type Option = { id: string; text: string }
 type Row = { id: string; text: string; group: string; options: Option[] }
@@ -55,9 +56,19 @@ export function EvidenceBoard(props: ChapterPuzzleProps) {
 
 function Connections({ puzzle, busy, onSolve, onEdit }: ChapterPuzzleProps) {
   const data = puzzle.data as unknown as Data
-  const [values,setValues] = useState<Record<string,string>>({})
+  const key='mini-links:'+puzzle.id
+  const [values,setValues] = useState<Record<string,string>>(()=>{
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(key)||'{}') as Record<string,string>
+      return Object.fromEntries(data.rows.filter(r=>r.options.some(o=>o.id===saved[r.id])).map(r=>[r.id,saved[r.id]]))
+    }catch{return {}}
+  })
+  useEffect(()=>{try{sessionStorage.setItem(key,JSON.stringify(values))}catch{/* storage unavailable */}},[key,values])
   const [selected,setSelected] = useState<{row:string;id:string}|null>(null)
   const [submitted,setSubmitted] = useState(false)
+  const [preview,setPreview] = useState<string|null>(null)
+  const root=useRef<HTMLElement>(null)
+  const targets=useRef(new Map<string,DOMRect>())
   const verified = data.verified || {}
   const value = (id:string) => verified[id] || values[id] || ''
   const ready = data.rows.some(r=>!verified[r.id] && !!value(r.id))
@@ -78,19 +89,35 @@ function Connections({ puzzle, busy, onSolve, onEdit }: ChapterPuzzleProps) {
       choose(row.id,source.id); setSelected(null)
     }
   }
+  function cacheTargets() {
+    targets.current.clear()
+    root.current?.querySelectorAll<HTMLElement>('[data-link-row]').forEach(el =>
+      targets.current.set(el.dataset.linkRow!,el.getBoundingClientRect()))
+  }
+  const drag=usePieceDrag({
+    disabled:busy,
+    getTarget:(source,p)=>{
+      const option=source.split(':')[1]
+      for(const [id,r] of targets.current) if(!verified[id]&&data.rows.find(row=>row.id===id)?.options.some(o=>o.id===option)
+        &&p.x>=r.left&&p.x<=r.right&&p.y>=r.top&&p.y<=r.bottom)return id
+      return null
+    },
+    getSnapRect:id=>targets.current.get(id)||null,
+    onPreview:id=>setPreview(id),
+    onDrop:(source,target)=>{
+      const [row,id]=source.split(':')
+      const dest=data.rows.find(r=>r.id===target)
+      if(dest)place(dest,{row,id})
+    },
+  })
   function renderRow(row:Row, index:number) {
     return <div className={'ch09-row'+(verified[row.id]?' is-verified':'')} key={row.id}
-      onDragOver={e=>{if(data.mode==='board')e.preventDefault()}}
-      onDrop={e=>{
-        e.preventDefault()
-        try { place(row,JSON.parse(e.dataTransfer.getData('text/plain'))) } catch { /* unrelated drag */ }
-      }}>
+      data-link-row={row.id} data-preview={preview===row.id||undefined}>
       <label htmlFor={puzzle.id+'-'+row.id}>{index+1}. {row.text}</label>
       {data.mode==='board'&&!verified[row.id]&&<details className="ch09-card-picker"><summary>Карточки улик</summary>
         <div className="ch09-chips" aria-label="Карточки улик">
-          {row.options.map(o=><button type="button" key={o.id} draggable={!busy} disabled={busy}
+          {row.options.map(o=><button type="button" key={o.id} {...drag.bindPiece(row.id+':'+o.id)} disabled={busy}
             aria-pressed={selected?.row===row.id&&selected.id===o.id}
-            onDragStart={e=>{e.dataTransfer.setData('text/plain',JSON.stringify({row:row.id,id:o.id}));setSelected({row:row.id,id:o.id})}}
             onClick={()=>setSelected({row:row.id,id:o.id})}>{o.text}</button>)}
           <button type="button" disabled={!selected||!row.options.some(o=>o.id===selected.id)}
             onClick={()=>place(row,selected)}>Поместить в связь</button>
@@ -103,7 +130,7 @@ function Connections({ puzzle, busy, onSolve, onEdit }: ChapterPuzzleProps) {
       {verified[row.id]&&<small>✓ Связь подтверждена</small>}
     </div>
   }
-  return <section className="ch09-board" data-mode={data.mode}>
+  return <section className="ch09-board" data-mode={data.mode} ref={root} onPointerDownCapture={cacheTargets}>
     <p>{puzzle.prompt}</p>
     {data.mode==='suspect'&&<div className="ch09-cards">
       {data.cards.map(c=><article key={c.name}>

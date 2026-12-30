@@ -3,7 +3,7 @@ export type GameObject = {id:string;label:string;rect:Rect;kind:'inspect'|'pick'
 export type PlanCell = {x:number;y:number;edges:number[];label:string}
 export type PlanPiece = {id:string;cells:PlanCell[]}
 export type PlanData = {size:number;pieces:PlanPiece[];openings:number[][];labels:string[]}
-export type GamePuzzle = {id:string;kind:string;title:string;prompt:string;options:string[];rows:string[];evidence?:string[];supporting_record?:boolean;testimony?:string;sources?:string[];questions?:{text:string;input?:'choice'|'number'|'time';options:string[]}[];code_length?:number;image?:string;image_rect?:Rect;plan?:PlanData;data?:Record<string,unknown>}
+export type GamePuzzle = {id:string;kind:string;title:string;prompt:string;options:string[];rows:string[];evidence?:string[];supporting_record?:boolean;testimony?:string;sources?:string[];questions?:{text:string;input?:'choice'|'number'|'time';options:string[]}[];code_length?:number;image?:string;image_rect?:Rect;plan?:PlanData;data?:Record<string,unknown>;brush?:{columns:number;rows:number;cleared:number[];complete:boolean;inscription?:string}}
 export type GameActive = {id:string;type:'puzzle';puzzle:GamePuzzle} | {id:string;type:'talk';title:string;choices:{id:string;text:string}[]}
 export type GameState = {
   chapter_route?:{number:number;slug?:string;title:string;locations:string;playable:boolean}[]
@@ -18,5 +18,5 @@ export type GameState = {
   guide:{id:string;goal:string;target:string|null;scene:string;back?:boolean;waiting:boolean;optional:boolean}|null
   tips:{id:string;text:string}[];learned:string[]
 }
-export type GameAction = {kind:'scene'|'interact'|'talk'|'solve'|'hint'|'guide_hint'|'dismiss_tip'|'close'|'close_focus'|'depart';target?:string;item?:string;choice?:string;answer?:string|string[]}
+export type GameAction = {kind:'scene'|'interact'|'talk'|'solve'|'brush'|'hint'|'guide_hint'|'dismiss_tip'|'close'|'close_focus'|'depart';target?:string;item?:string;choice?:string;answer?:string|string[]}
 export type GameResult = {game:GameState;message:string}

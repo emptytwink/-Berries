@@ -1,0 +1,32 @@
+.villa-seating .seat-target, .villa-seating .name-card {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.villa-seating .seat-target {
+  display: grid;
+  place-content: center;
+  gap: 2px;
+}
+.villa-seating .seat-target small {
+  font: 10px/1.1 system-ui, sans-serif;
+  color: #70583b;
+}
+.villa-seating .seat-target[aria-pressed="true"], .villa-seating .name-card[aria-pressed="true"] {
+  outline: 2px solid #805124;
+  outline-offset: 1px;
+}
+.villa-seating .seat-target[data-preview="true"] {
+  outline: 2px solid #48704d;
+  outline-offset: -2px;
+  background: #dce5cb;
+}
+.villa-seating [data-pointer-dragging="true"] { cursor: grabbing; }
+.villa-seating .seat-target:focus-visible, .villa-seating .name-card:focus-visible {
+  outline: 3px solid #805124;
+  outline-offset: 2px;
+}
+.seating-status { min-height: 1.4em; margin: 0; color: #70583b; font: 14px/1.4 system-ui, sans-serif; }
+.seating-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.seating-actions button { min-height: 44px; }

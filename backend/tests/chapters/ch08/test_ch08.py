@@ -75,6 +75,16 @@ def player(seed, monkeypatch):
     return Player(), client
 
 
+def test_locked_board_points_to_missing_source(player):
+    p, _ = player
+    p.click("notice")
+    p.travel("desk")
+    board = next(o for o in p.game["scene"]["objects"] if o["id"] == "ch08-motive-board")
+    assert not board["available"]
+    assert "Читальный зал архива" in board["locked_hint"]
+    assert "опись" in board["locked_hint"].lower()
+
+
 def collect(p):
     p.click("notice")
     p.travel("counter")

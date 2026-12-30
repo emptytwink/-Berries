@@ -1,45 +1,44 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChapterPuzzleProps } from '../../chapter-ui'
+import { usePieceDrag } from '../../minigames/usePieceDrag'
 
 type Doc = { id: string; title: string; lines: string[]; context?: string }
 type Scrap = { id: string; text: string; left: number; right: number }
 type Docs = { records: Doc[]; sources: Doc[] }
 
-// Pointer capture keeps a drag stable even when the finger leaves the tile.
-function Draggable({ id, children, onPick, onDrop, disabled = false, className = '' }: {
+function Draggable({ id, children, onPick, onDrop, accepts, disabled = false, className = '' }: {
   id: string; children: ReactNode; onPick: () => void; onDrop: (id: string) => void
+  accepts: (id:string)=>boolean
   disabled?: boolean; className?: string
 }) {
-  const start = useRef<{x:number;y:number} | null>(null)
-  const dragged = useRef(false)
-  const [pos, setPos] = useState<{x:number;y:number} | null>(null)
-  function down(e: PointerEvent<HTMLButtonElement>) {
-    if (disabled || e.button !== 0) return
-    dragged.current = false; start.current = null
-    // The card scrolls normally. Only the handle starts a touch drag.
-    if (e.pointerType !== 'mouse' && !(e.target as HTMLElement).closest('.ch03-grip')) return
-    start.current = {x:e.clientX,y:e.clientY}; dragged.current = false
-    e.currentTarget.setPointerCapture(e.pointerId)
-  }
-  function move(e: PointerEvent<HTMLButtonElement>) {
-    if (!start.current) return
-    if (Math.hypot(e.clientX-start.current.x,e.clientY-start.current.y)>7) dragged.current=true
-    if (dragged.current) setPos({x:e.clientX,y:e.clientY})
-  }
-  function up(e: PointerEvent<HTMLButtonElement>) {
-    if (dragged.current) {
-      const target = document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>('[data-drop]')
-      if (target?.dataset.drop) onDrop(target.dataset.drop)
-    }
-    start.current=null; setPos(null)
-  }
+  const targets=useRef(new Map<string,{el:HTMLElement;rect:DOMRect}>())
+  const hovered=useRef<HTMLElement|null>(null)
+  useEffect(()=>()=>{if(hovered.current)delete hovered.current.dataset.dragOver},[])
+  const drag=usePieceDrag({disabled,
+    getTarget:(_id,p)=>{
+      for(const [key,{rect:r}] of targets.current)if(key!==id&&accepts(key)&&p.x>=r.left&&p.x<=r.right&&p.y>=r.top&&p.y<=r.bottom)return key
+      return null
+    },
+    getSnapRect:key=>targets.current.get(key)?.rect||null,
+    onPreview:key=>{
+      if(hovered.current)delete hovered.current.dataset.dragOver
+      hovered.current=key?targets.current.get(key)?.el||null:null
+      if(hovered.current)hovered.current.dataset.dragOver='true'
+    },
+    onDrop:(_id,key)=>onDrop(key),
+  })
+  const bind=drag.bindPiece(id)
   return <button type="button" className={'ch03-drag '+className} data-drop={id} aria-pressed={className.includes('is-selected')} disabled={disabled}
-    onPointerDown={down} onPointerMove={move} onPointerUp={up}
-    onPointerCancel={()=>{start.current=null; dragged.current=false; setPos(null)}}
-    onClick={()=>{if(dragged.current){dragged.current=false;return} onPick()}}>
+    {...bind} style={{touchAction:'pan-y pinch-zoom',userSelect:'none'}}
+    onPointerDown={e=>{
+      if(e.pointerType!=='mouse'&&!(e.target as HTMLElement).closest('.ch03-grip'))return
+      targets.current.clear()
+      e.currentTarget.closest('.chapter-ch03')?.querySelectorAll<HTMLElement>('[data-drop]').forEach(el=>
+        targets.current.set(el.dataset.drop!,{el,rect:el.getBoundingClientRect()}))
+      bind.onPointerDown(e)
+    }} onClick={onPick}>
     <span className="ch03-drag-label">{children}</span>
     <span className="ch03-grip" aria-hidden="true" title="Перетащить">⠿</span>
-    {pos && <span className="ch03-ghost" aria-hidden="true" style={{left:pos.x+12,top:pos.y-64}}>{children}</span>}
   </button>
 }
 
@@ -80,12 +79,12 @@ export function Ledger({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
       <div className="ch03-doc-grid">
         <div><h3>Журнал регистрации</h3><div className="ch03-list">
           {records.map(d=><Draggable key={d.id} id={d.id} className={row===d.id?'is-selected':''}
-            onPick={()=>pick(d.id)} onDrop={to=>drop(d.id,to)}>
+            accepts={id=>sources.some(s=>s.id===id)} onPick={()=>pick(d.id)} onDrop={to=>drop(d.id,to)}>
             <b>{d.title}</b>{d.lines.map((line,i)=><small key={i}>{line}</small>)}</Draggable>)}
         </div></div>
         <div><h3>Багажные бирки</h3><div className="ch03-list">
           {sources.map(d=><Draggable key={d.id} id={d.id} className={tag===d.id?'is-selected':''}
-            onPick={()=>pick(d.id)} onDrop={to=>drop(d.id,to)}>
+            accepts={id=>records.some(r=>r.id===id)} onPick={()=>pick(d.id)} onDrop={to=>drop(d.id,to)}>
             <b>{d.title}</b>{d.lines.map((line,i)=><small key={i}>{line}</small>)}</Draggable>)}
         </div></div>
       </div>
@@ -156,26 +155,62 @@ export function Archive({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
 }
 
 function edgeShape(left:number,right:number) {
-  // Matching tears use the same horizontal profile on the two adjoining sheets.
+  // Adjacent sheets share a tear profile and overlap by eight pixels.
   const peaks:Record<number,number>={1:18,2:32,3:46,4:58,5:71,6:84}
-  const top=(edge:number)=>edge
-    ? ["0 8px",`${peaks[edge]-7}% 8px`,`${peaks[edge]}% 16px`,`${peaks[edge]+7}% 8px`,"100% 8px"]
-    : ["0 0","100% 0"]
-  const bottom=(edge:number)=>edge
-    ? ["100% calc(100% - 8px)",`${peaks[edge]+7}% calc(100% - 8px)`,`${peaks[edge]}% 100%`,`${peaks[edge]-7}% calc(100% - 8px)`,"0 calc(100% - 8px)"]
-    : ["100% 100%","0 100%"]
-  return `polygon(${[...top(left),...bottom(right)].join(',')})`
+  const r=right
+    ? ['100% 0',`100% ${peaks[right]-7}%`,`calc(100% - 8px) ${peaks[right]}%`,`100% ${peaks[right]+7}%`,'100% 100%']
+    : ['100% 0','100% 100%']
+  const l=left
+    ? ['8px 100%',`8px ${peaks[left]+7}%`,`0 ${peaks[left]}%`,`8px ${peaks[left]-7}%`,'8px 0']
+    : ['0 100%','0 0']
+  return `polygon(${[...r,...l].join(',')})`
 }
 
 export function Draft({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
   const pieces=((puzzle.data||{}).pieces||[]) as Scrap[]
-  const [groups,setGroups]=useState<string[][]>(()=>pieces.map(p=>[p.id]))
+  const key='game-puzzle:ch03:ch03-draft'
+  const [groups,setGroups]=useState<string[][]>(()=>{
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(key)||'null') as unknown
+      if(Array.isArray(saved)&&saved.every(g=>Array.isArray(g)&&g.length&&g.every(id=>typeof id==='string'&&pieces.some(p=>p.id===id)))) {
+        const ids=saved.flat()
+        if(ids.length===pieces.length&&new Set(ids).size===pieces.length&&saved.every(g=>
+          g.every((id:string,i:number)=>i===0||(
+            pieces.find(p=>p.id===g[i-1])!.right!==0&&
+            pieces.find(p=>p.id===g[i-1])!.right===pieces.find(p=>p.id===id)!.left
+          )))) return saved
+      }
+    } catch { /* Storage can be unavailable. */ }
+    return pieces.map(p=>[p.id])
+  })
   const [history,setHistory]=useState<string[][][]>([])
   const [selected,setSelected]=useState('')
   const [message,setMessage]=useState('')
+  const [preview,setPreview]=useState<string|null>(null)
+  const board=useRef<HTMLDivElement>(null)
+  const targets=useRef(new Map<string,DOMRect>())
+  useEffect(()=>{try{sessionStorage.setItem(key,JSON.stringify(groups))}catch{/* Storage can be unavailable. */}},[groups])
   const groupOf=(id:string)=>groups.find(g=>g.includes(id))
   const piece=(id:string)=>pieces.find(p=>p.id===id)
-  function save(next:string[][]){setHistory(h=>[...h,groups]);setGroups(next);setSelected('');setMessage('');onEdit()}
+  function cacheTargets() {
+    targets.current.clear()
+    board.current?.querySelectorAll<HTMLButtonElement>('[data-scrap-group]').forEach(el=>{
+      targets.current.set(el.dataset.scrapGroup!,el.getBoundingClientRect())
+    })
+  }
+  const drag=usePieceDrag({
+    disabled:busy,
+    getTarget:(id,point)=>{
+      for(const [target,r] of targets.current) {
+        if(target!==id&&point.x>=r.left&&point.x<=r.right&&point.y>=r.top&&point.y<=r.bottom)return target
+      }
+      return null
+    },
+    getSnapRect:id=>targets.current.get(id)||null,
+    onPreview:target=>setPreview(target),
+    onDrop:(id,target)=>join(id,target),
+  })
+  function save(next:string[][]){setHistory(h=>[...h.slice(-39),groups]);setGroups(next);setSelected('');setMessage('');onEdit()}
   function join(a:string,b:string) {
     const ga=groupOf(a),gb=groupOf(b)
     if(!ga||!gb||ga===gb)return
@@ -185,18 +220,19 @@ export function Draft({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
     if(!merged){setMessage('Края не совпадают. Попробуй другую пару.');return}
     save([...groups.filter(g=>g!==ga&&g!==gb),merged])
   }
-  function pick(id:string){if(selected&&groupOf(selected)!==groupOf(id))join(selected,id);else setSelected(id)}
-  function split(){const g=groupOf(selected);if(g&&g.length>1)save([...groups.filter(x=>x!==g),...g.map(x=>[x])])}
-  function undo(){if(!history.length)return;setGroups(history[history.length-1]);setHistory(h=>h.slice(0,-1));setSelected('');setMessage('');onEdit()}
+  function pick(id:string){if(selected&&groupOf(selected)!==groupOf(id))join(selected,id);else setSelected(selected===id?'':id)}
+  function split(){drag.cancelDrag();const g=groupOf(selected);if(g&&g.length>1)save([...groups.filter(x=>x!==g),...g.map(x=>[x])])}
+  function undo(){drag.cancelDrag();if(!history.length)return;setGroups(history[history.length-1]);setHistory(h=>h.slice(0,-1));setSelected('');setMessage('');onEdit()}
   return <section className="chapter-ch03 ch03-puzzle">
     <p>{puzzle.prompt}</p><p>Выбери два фрагмента или перетащи один к другому.</p>
-    <div className="ch03-scraps">
-      {groups.map(g=><div className="ch03-scrap-group" key={g.join('-')}>
-        {g.map(id=>{const p=piece(id)!;return <Draggable key={id} id={id} onPick={()=>pick(id)}
-          onDrop={to=>join(id,to)} className={selected===id?'is-selected':''}>
-          <span className="ch03-scrap" style={{clipPath:edgeShape(p.left,p.right)}}>{p.text}</span>
-        </Draggable>})}
-      </div>)}
+    <div className="ch03-scraps" ref={board} onPointerDownCapture={cacheTargets}>
+      {groups.map(g=><button type="button" className={'ch03-scrap-stack '+(groupOf(selected)===g?'is-selected':'')}
+        key={g.join('-')} data-scrap-group={g[0]} data-preview={preview===g[0]||undefined}
+        {...drag.bindPiece(g[0])} disabled={busy} aria-pressed={groupOf(selected)===g}
+        onClick={()=>pick(g[0])}>
+        {g.map((id,i)=>{const p=piece(id)!;return <span key={id} className="ch03-scrap"
+          style={{clipPath:edgeShape(p.left,p.right),marginLeft:i&&p.left?-8:0}}>{p.text}</span>})}
+      </button>)}
     </div>
     <div className="ch03-controls">
       <button disabled={!selected||!(groupOf(selected)?.length!>1)} onClick={split}>Разъединить</button>
@@ -218,6 +254,7 @@ export function Route({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
     <p>{puzzle.prompt}</p><div className="ch03-paper"><strong>Записка Клары</strong>
       {data.note.map(n=><span key={n}>{n}</span>)}</div>
     <div className="ch03-times">{data.times.map(t=><Draggable key={t} id={t}
+      accepts={id=>data.places.some((_,i)=>String(i)===id)}
       className={chosen===t?'is-selected':''} onPick={()=>setChosen(t)} onDrop={id=>place(id,t)}>{t}</Draggable>)}</div>
     <div className="ch03-route-map" aria-label="Схема отеля и набережной">
       <svg className="ch03-map-art" viewBox="0 0 300 116" role="img" aria-label="Отель соединён с местом встречи на каменной набережной">

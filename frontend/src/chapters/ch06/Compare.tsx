@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ChapterPuzzleProps } from '../../chapter-ui'
+import { ZoomArtwork } from '../../minigames/ZoomArtwork'
 
 type Data = { feature:string; reference:string; images:string[]; choices:string[] }
 type Art = 'a'|'b'
@@ -16,9 +17,9 @@ export function Compare({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
   const [visited,setVisited]=useState<Art[]>(()=>[order[0]])
   const [marks,setMarks]=useState<Partial<Record<Art,string>>>({})
   const [observations,setObservations]=useState<Partial<Record<Art,string>>>({})
-  const [match,setMatch]=useState<Art|''>(''),[zoom,setZoom]=useState(false)
+  const [match,setMatch]=useState<Art|''>('')
   const whole=data.feature==='painting'
-  function switchArt(a:Art){setCurrent(a);setVisited(v=>[...new Set([...v,a])]);setZoom(false);onEdit()}
+  function switchArt(a:Art){setCurrent(a);setVisited(v=>[...new Set([...v,a])]);onEdit()}
   function mark(x:number,y:number){
     setMarks(m=>({...m,[current]:current+':'+Math.min(2,Math.max(0,Math.floor(x*3)))+','+Math.min(2,Math.max(0,Math.floor(y*3)))}));onEdit()
   }
@@ -31,19 +32,12 @@ export function Compare({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
       {order.map((a,i)=><button type="button" key={a} aria-label={'Полотно '+(i?'B':'A')} aria-pressed={current===a}
         onClick={()=>switchArt(a)}>Полотно {i?'B':'A'}{marks[a]?' ✓':''}</button>)}
     </div>
-    <div className="ch06-image-window" key={current}>
-      <div className="ch06-image-surface" style={{width:zoom?'200%':'100%'}}>
-      <img src={data.images[arts.indexOf(current)]} alt={'Полотно '+(order.indexOf(current)?'B':'A')}
-        draggable={false}
-        onClick={e=>{if(whole)return;const r=e.currentTarget.getBoundingClientRect()
-          mark((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)}}/>
+    <ZoomArtwork key={current} image={data.images[arts.indexOf(current)]} label={'Полотно '+(order.indexOf(current)?'B':'A')}
+      onMark={whole?undefined:mark}>
       {!whole&&<span className="ch06-mark-grid" aria-hidden="true"/>}
       {point&&!whole&&<span className="ch06-selected-point" aria-hidden="true"
         style={{left:(point[0]+.5)*100/3+'%',top:(point[1]+.5)*100/3+'%'}}>+</span>}
-      </div>
-    </div>
-    <div className="ch06-switch"><button type="button" aria-pressed={zoom} onClick={()=>setZoom(!zoom)}>
-      {zoom?'Показать целиком':'Увеличить изображение'}</button></div>
+    </ZoomArtwork>
     {!whole&&<>
       <p role="status">{marks[current]?'Область отмечена.':'Отметь клетку, где виден '+
         (({lighthouse:'маяк',shore:'берег',boat:'парусник'} as Record<string,string>)[data.feature]||'нужный фрагмент')+'.'}</p>

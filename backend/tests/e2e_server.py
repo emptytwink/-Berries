@@ -19,6 +19,13 @@ if fixture_numbers or fixture_target:
     install_test_chapters(fixture_numbers, integration=os.getenv("E2E_FIXTURE_INTEGRATION") == "1",
                           target=int(fixture_target) if fixture_target else None)
 
+if os.getenv("E2E_FIXTURE_PUBLISH_ALL") == "1":
+    from dataclasses import replace
+    from app import chapter_registry
+    registry = {slug: replace(spec, chapter=spec.chapter.model_copy(update={"published": True}))
+                for slug, spec in chapter_registry.chapters().items()}
+    chapter_registry.chapters = lambda: registry
+
 from app.main import app
 from app.db import Base, engine, Session, begin_write
 from app.models import User

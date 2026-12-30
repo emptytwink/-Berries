@@ -1,5 +1,6 @@
-import { useId, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ChapterPuzzleProps } from '../../chapter-ui'
+import { usePieceDrag } from '../../minigames/usePieceDrag'
 
 const shapes = ['a','b','c','d','e','f']
 function horizontal(row: number, col: number): number[][] {
@@ -55,11 +56,20 @@ function Piece({shape,text,slot=0,compact=false}: {shape:string;text:string;slot
 type Row = {id:string;text:string;detail:string}
 export function Note({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
   const rows=(puzzle.data as {rows:Row[]}).rows
-  const [slots,setSlots]=useState<string[]>(Array(6).fill(''))
+  const key='mini-links:'+puzzle.id
+  const [slots,setSlots]=useState<string[]>(()=>{
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(key)||'null') as string[]|null
+      if(Array.isArray(saved)&&saved.length===6&&saved.every(id=>!id||rows.some(r=>r.id===id))
+        &&new Set(saved.filter(Boolean)).size===saved.filter(Boolean).length)return saved
+    }catch{/* storage unavailable */}
+    return Array(6).fill('')
+  })
   const [history,setHistory]=useState<string[][]>([])
   const [selected,setSelected]=useState('')
-  const [ghost,setGhost]=useState<{id:string;x:number;y:number}|null>(null)
-  const drag=useRef<{id:string;x:number;y:number;moved:boolean}|null>(null)
+  const [preview,setPreview]=useState<string|null>(null)
+  const root=useRef<HTMLElement>(null),targets=useRef(new Map<string,DOMRect>())
+  useEffect(()=>{try{sessionStorage.setItem(key,JSON.stringify(slots))}catch{/* storage unavailable */}},[key,slots])
   function change(next:string[]) {setHistory(h=>[...h,slots]);setSlots(next);setSelected('');onEdit()}
   function place(index:number,id=selected) {
     if (!id) {if(slots[index]) setSelected(slots[index]);return}
@@ -67,30 +77,24 @@ export function Note({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
     if (old>=0) next[old]=next[index]
     next[index]=id; change(next)
   }
-  function down(e:PointerEvent<HTMLButtonElement>,id:string) {
-    if(e.button!==0) return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current={id,x:e.clientX,y:e.clientY,moved:false};setSelected(id)
+  function cacheTargets(){
+    targets.current.clear()
+    root.current?.querySelectorAll<HTMLElement>('[data-ch07-slot]').forEach(el=>
+      targets.current.set(el.dataset.ch07Slot!,el.getBoundingClientRect()))
   }
-  function move(e:PointerEvent<HTMLButtonElement>) {
-    const d=drag.current
-    if(!d) return
-    if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>8) d.moved=true
-    if(d.moved) setGhost({id:d.id,x:e.clientX,y:e.clientY})
-  }
-  function up(e:PointerEvent<HTMLButtonElement>) {
-    const d=drag.current
-    if(d?.moved) {
-      const slot=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-ch07-slot]')?.getAttribute('data-ch07-slot')
-      if(slot!==null && slot!==undefined) place(Number(slot),d.id)
-    }
-    drag.current=null;setGhost(null)
-  }
+  const drag=usePieceDrag({disabled:busy,
+    getTarget:(_id,p)=>{
+      for(const [id,r] of targets.current)if(p.x>=r.left&&p.x<=r.right&&p.y>=r.top&&p.y<=r.bottom)return id
+      return null
+    },
+    getSnapRect:id=>targets.current.get(id)||null,onPreview:id=>setPreview(id),
+    onDrop:(id,target)=>place(Number(target),id),
+  })
   const row=(id:string)=>rows.find(r=>r.id===id)!
-  return <section className="ch07-puzzle">
+  return <section className="ch07-puzzle" ref={root} onPointerDownCapture={cacheTargets}>
     <p>Совмести рваные края. Перетащи фрагмент на место или выбери его и ячейку касанием.</p>
     <div className="ch07-note-board">
-      {slots.map((id,i)=><button type="button" key={i} data-ch07-slot={i}
+      {slots.map((id,i)=><button type="button" key={i} data-ch07-slot={i} data-preview={preview===String(i)||undefined}
         aria-label={'Место '+(i+1)+(id?' · '+row(id).text:' · пусто')} onClick={()=>place(i)}>
         {id?<span className="ch07-sr">{row(id).text}</span>:<span>{i+1}</span>}
       </button>)}
@@ -103,17 +107,14 @@ export function Note({puzzle,busy,onSolve,onEdit}: ChapterPuzzleProps) {
     <div className="ch07-tray">
       {rows.filter(r=>!slots.includes(r.id)).map(r=><button type="button" key={r.id}
         aria-label={'Фрагмент: '+r.text} aria-pressed={selected===r.id}
-        onPointerDown={e=>down(e,r.id)} onPointerMove={move} onPointerUp={up}
-        onPointerCancel={()=>{drag.current=null;setGhost(null)}} onClick={()=>setSelected(r.id)}>
+        {...drag.bindPiece(r.id)} onClick={()=>setSelected(r.id)}>
         <Piece shape={r.detail} text={r.text} compact/>
       </button>)}
     </div>
     {selected&&<p role="status">Выбран фрагмент «{row(selected).text}». Укажи место на бумаге.</p>}
-    {ghost&&<div className="ch07-ghost" style={{left:ghost.x,top:ghost.y}}>
-      <Piece shape={row(ghost.id).detail} text={row(ghost.id).text} compact/></div>}
     <div className="ch07-actions">
       <button type="button" disabled={!history.length || busy} onClick={()=>{
-        setSlots(history[history.length-1]);setHistory(h=>h.slice(0,-1));setSelected('');onEdit()
+        drag.cancelDrag();setSlots(history[history.length-1]);setHistory(h=>h.slice(0,-1));setSelected('');onEdit()
       }}>Отменить ход</button>
       <button type="button" disabled={busy} onClick={()=>{setSlots(Array(6).fill(''));setHistory([]);setSelected('');onEdit()}}>Сбросить</button>
       <button type="button" className="game-action" disabled={busy || slots.some(v=>!v)}

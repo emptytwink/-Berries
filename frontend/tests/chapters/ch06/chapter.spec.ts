@@ -1,5 +1,5 @@
 import { test, expect, devices, type Page, type APIRequestContext } from '@playwright/test'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const api = process.env.E2E_API_URL!
@@ -125,11 +125,73 @@ test('полная глава, ошибки, ожидание и дополни�
   await object(page,'painting-back')
   await shot(page,'reverse')
   await object(page,'plate')
+  // Count global interaction listeners installed after this point. Closing and
+  // reopening the brush must not accumulate handlers.
+  await page.evaluate(()=>{
+    const tracked=new Set(['pointerdown','resize','orientationchange','scroll','blur','visibilitychange'])
+    const entries: {target:EventTarget;type:string;listener:EventListenerOrEventListenerObject;capture:boolean}[]=[]
+    const add=EventTarget.prototype.addEventListener, remove=EventTarget.prototype.removeEventListener
+    const capture=(options?:boolean|AddEventListenerOptions|EventListenerOptions)=>typeof options==='boolean'?options:!!options?.capture
+    EventTarget.prototype.addEventListener=function(type,listener,options){
+      if((this===window||this===document)&&tracked.has(type)&&listener&&
+        !entries.some(e=>e.target===this&&e.type===type&&e.listener===listener&&e.capture===capture(options)))
+        entries.push({target:this,type,listener,capture:capture(options)})
+      return add.call(this,type,listener,options)
+    }
+    EventTarget.prototype.removeEventListener=function(type,listener,options){
+      const i=entries.findIndex(e=>e.target===this&&e.type===type&&e.listener===listener&&e.capture===capture(options))
+      if(i>=0)entries.splice(i,1)
+      return remove.call(this,type,listener,options)
+    }
+    ;(window as unknown as {interactionListenerCount:()=>number}).interactionListenerCount=()=>entries.length
+  })
+  const listenerCount=()=>page.evaluate(()=>(window as unknown as {interactionListenerCount:()=>number}).interactionListenerCount())
+  for(let i=0;i<3;i++){
+    await object(page,'mark-object')
+    const brush=await dialog(page,'Инвентарная метка')
+    await expect.poll(listenerCount).toBeGreaterThanOrEqual(6)
+    await brush.getByRole('button',{name:'Закрыть',exact:true}).click()
+    await expect(brush).toHaveCount(0)
+    await expect.poll(listenerCount).toBe(0)
+  }
   await object(page,'mark-object')
   d=await dialog(page,'Инвентарная метка')
   await shot(page,'inventory-mark')
-  await d.getByRole('radio',{name:'Л-28-14',exact:true}).check()
-  await d.getByRole('button',{name:/Проверить/}).click()
+  const brushBoard=d.locator('.mini-brush-board')
+  await brushBoard.scrollIntoViewIfNeeded()
+  const brushBox=(await brushBoard.boundingBox())!
+  for(const event of ['pointercancel','lostpointercapture','resize','orientationchange','blur','scroll']) {
+    await page.mouse.move(brushBox.x+brushBox.width*.25,brushBox.y+brushBox.height*.25)
+    await page.mouse.down()
+    await page.mouse.move(brushBox.x+brushBox.width*.55,brushBox.y+brushBox.height*.25,{steps:4})
+    await expect(brushBoard.locator('mask > g > rect').first()).toHaveCount(1)
+    if(event==='pointercancel'||event==='lostpointercapture')
+      await brushBoard.dispatchEvent(event,{pointerId:1,pointerType:'mouse'})
+    else await page.evaluate(name=>window.dispatchEvent(new Event(name)),event)
+    await page.mouse.up()
+    await expect(brushBoard.locator('mask > g > rect')).toHaveCount(0)
+    await expect(d.getByRole('status')).toContainText('0 из 20')
+  }
+  await d.getByText('Очистить кнопками').click()
+  await page.route('**/api/v1/game/ch06/action*',route=>route.abort('failed'),{times:1})
+  await d.getByRole('button',{name:'Ряд 1',exact:true}).click()
+  await expect(d.getByRole('alert')).toContainText('Нет связи с сервером')
+  await expect(d.getByRole('status')).toContainText('0 из 20')
+  for(let row=1;row<=3;row++){
+    if(!await d.getByRole('button',{name:'Ряд '+row,exact:true}).isVisible())
+      await d.getByText('Очистить кнопками').click()
+    const response=page.waitForResponse(r=>r.url().includes('/game/ch06/action')&&r.request().postDataJSON()?.kind==='brush')
+    await d.getByRole('button',{name:'Ряд '+row,exact:true}).click()
+    expect((await response).ok()).toBeTruthy()
+    if(row===2) await shot(page,'brush-partial')
+    if(row===1) {
+      await page.reload()
+      await expect(d.getByRole('status')).toContainText('5 из 20')
+    }
+  }
+  await shot(page,'brush-revealed')
+  await d.getByRole('button',{name:'Л-28-14',exact:true}).click()
+  await d.getByRole('button',{name:'Сверить метку'}).click()
   await expect(d).toHaveCount(0)
   await object(page,'reverse-gallery')
   await object(page,'gallery-work')
@@ -159,6 +221,38 @@ test('полная глава, ошибки, ожидание и дополни�
   await object(page,'frame-object')
   d=await dialog(page,'Собрать старую раму')
   await shot(page,'frame')
+  const originalViewport=page.viewportSize()
+  await page.setViewportSize({width:390,height:664})
+  await d.locator('.ch06-tray').scrollIntoViewIfNeeded()
+  async function checkFramePreviews() {
+    const previews=await d.locator('.ch06-tray button').evaluateAll(buttons=>buttons.map(button=>{
+      const art=button.querySelector('svg')!.getBoundingClientRect()
+      const drawing=button.querySelector('svg > g > path')!.getBoundingClientRect()
+      const label=button.querySelector('span')!.getBoundingClientRect()
+      return {contained:drawing.left>=art.left-1&&drawing.right<=art.right+1&&drawing.top>=art.top-1&&drawing.bottom<=art.bottom+1,
+        separated:drawing.bottom<=label.top+1}
+    }))
+    expect(previews).toHaveLength(4)
+    for(const preview of previews)expect(preview).toEqual({contained:true,separated:true})
+  }
+  await checkFramePreviews()
+  await shot(page,'frame-phone')
+  await d.getByRole('button',{name:'Фрагмент 1',exact:true}).click()
+  await d.getByRole('button',{name:'Повернуть на 90°'}).click()
+  await checkFramePreviews()
+  await d.getByRole('button',{name:'Сброс'}).click()
+  if(originalViewport)await page.setViewportSize(originalViewport)
+  const fragment= d.getByRole('button',{name:'Фрагмент 1',exact:true})
+  const slot=d.getByRole('button',{name:'Место: нижнее правое'})
+  await fragment.scrollIntoViewIfNeeded()
+  const from=await fragment.boundingBox(), to=await slot.boundingBox()
+  expect(from&&to).toBeTruthy()
+  await page.mouse.move(from!.x+from!.width/2,from!.y+from!.height/2)
+  await page.mouse.down()
+  await page.mouse.move(to!.x+to!.width/2,to!.y+to!.height/2,{steps:8})
+  await page.mouse.up()
+  await expect(slot.locator('svg')).toHaveCount(1)
+  await d.getByRole('button',{name:'Отменить ход'}).click()
   for(const [id,slot,turns] of [[2,'верхнее левое',3],[4,'верхнее правое',2],[3,'нижнее левое',1],[1,'нижнее правое',3]] as const){
     await d.getByRole('button',{name:'Фрагмент '+id,exact:true}).click()
     for(let j=0;j<turns;j++)await d.getByRole('button',{name:'Повернуть на 90°'}).click()
@@ -243,4 +337,61 @@ test('оба порядка полотен сохраняют проверку',
       await expect(d).toHaveCount(0)
     } finally {await context.close()}
   }
+})
+
+test('профиль кадров Brush Reveal', async ({browser,request}) => {
+  test.skip(process.env.MINIGAME_PROFILE!=='1','Измерение запускается отдельно')
+  test.setTimeout(180000)
+  const results: unknown[]=[]
+  for(const device of ['iPhone 13','iPad Pro 11'] as const) {
+    const context=await browser.newContext({...devices[device],baseURL:process.env.E2E_URL})
+    try {
+      const page=await context.newPage()
+      await openChapter(page,request)
+      await object(page,'journal');await object(page,'enter');await object(page,'curator')
+      await (await dialog(page,'Хранитель галереи')).getByRole('button',{name:'Осмотреть полотно вместе'}).click()
+      await closeReply(page);await object(page,'inventory');await object(page,'gallery-paint')
+      await compare(page,'lighthouse-object','На левом мысе','На правом мысе','Маяк на мысе')
+      await compare(page,'shore-object','Плавная дуга','Прямой берег','Очертание берега')
+      await compare(page,'boat-object','Справа','Слева','Парусник в бухте')
+      await object(page,'painting-object')
+      const painting=await dialog(page,'Выбор полотна')
+      await painting.getByRole('button',{name:'Полотно B',exact:true}).click()
+      const correct=await artLabel(painting,'a')
+      await painting.getByRole('radio',{name:'Полотно '+correct,exact:true}).check()
+      await painting.getByRole('button',{name:'Проверить отметку'}).click()
+      await object(page,'painting-back');await object(page,'plate');await object(page,'mark-object')
+      const board=page.locator('.mini-brush-board')
+      await board.scrollIntoViewIfNeeded()
+      const box=(await board.boundingBox())!
+      await page.evaluate(()=>{
+        const w=window as unknown as {frameTimes:number[];profileOn:boolean}
+        w.frameTimes=[];w.profileOn=true
+        let last=0
+        const tick=(t:number)=>{if(!w.profileOn)return;if(last)w.frameTimes.push(t-last);last=t;requestAnimationFrame(tick)}
+        requestAnimationFrame(tick)
+      })
+      const x=box.x+box.width*.15,y=box.y+box.height*.2
+      await page.mouse.move(x,y);await page.mouse.down()
+      const start=Date.now()
+      for(let i=0;i<120;i++){
+        await page.mouse.move(box.x+box.width*(.1+.8*Math.abs((i%40)/20-1)),box.y+box.height*(.2+.6*Math.floor(i/40)/2))
+        await page.waitForTimeout(16)
+      }
+      await page.mouse.up()
+      const elapsed=Date.now()-start
+      const times=await page.evaluate(()=>{
+        const w=window as unknown as {frameTimes:number[];profileOn:boolean}
+        w.profileOn=false;return w.frameTimes
+      })
+      const sorted=[...times].sort((a,b)=>a-b)
+      const percentile=(p:number)=>Number((sorted[Math.min(sorted.length-1,Math.floor(sorted.length*p))]||0).toFixed(2))
+      results.push({device,browser:browser.browserType().name(),viewport:page.viewportSize(),elapsedMs:elapsed,
+        frames:times.length,p50Ms:percentile(.5),p95Ms:percentile(.95),maxMs:percentile(1),
+        over33Ms:times.filter(t=>t>33).length,input:'Playwright mouse on emulated device'})
+    } finally { await context.close() }
+  }
+  const dir=process.env.E2E_ARTIFACT_DIR!
+  mkdirSync(dir,{recursive:true})
+  writeFileSync(join(dir,'frame-profile.json'),JSON.stringify(results,null,2))
 })

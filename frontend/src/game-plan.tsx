@@ -1,9 +1,10 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import type { PlanCell, PlanData, PlanPiece } from './game-types'
 
 type Placement={id:string;x:number;y:number}
 type Point={x:number;y:number}
-type Drag={id:string;pointer:number;start:Point;offset:Point;moved:boolean}
+type Drag={id:string;pointer:number;start:Point;point:Point;offset:Point;moved:boolean;rect:DOMRect;
+  element:HTMLElement;touch:boolean;anchor:Point;frame:number|null;preview:string;shown:boolean}
 const dimensions=(p:PlanPiece)=>({w:Math.max(...p.cells.map(c=>c.x))+1,h:Math.max(...p.cells.map(c=>c.y))+1})
 const key=(x:number,y:number)=>x+','+y
 function cellsOnBoard(plan:PlanData,placements:Placement[],except='') {
@@ -56,16 +57,55 @@ function PieceArt({piece}:{piece:PlanPiece}) {
 }
 
 export function PlanPuzzle({plan,busy,onSolve,onEdit}:{plan:PlanData;busy:boolean;onSolve:(v:string[])=>void;onEdit:()=>void}) {
-  const [placed,setPlaced]=useState<Placement[]>([]),[history,setHistory]=useState<Placement[][]>([])
+  const [placed,setPlaced]=useState<Placement[]>(()=>{
+    try {
+      const saved=JSON.parse(sessionStorage.getItem('mini-plan:villa')||'[]') as Placement[]
+      const valid:Placement[]=[]
+      if(Array.isArray(saved))for(const p of saved){
+        if(!p||valid.some(v=>v.id===p.id)||!fits(plan,valid,p))return []
+        valid.push(p)
+      }
+      return valid
+    }catch{return []}
+  }),[history,setHistory]=useState<Placement[][]>([])
   const [selected,setSelected]=useState<string|null>(null),[preview,setPreview]=useState<Placement|null>(null)
   const [confirm,setConfirm]=useState(false)
-  const [ghost,setGhost]=useState<{id:string;x:number;y:number}|null>(null)
+  const [ghost,setGhost]=useState<{id:string}|null>(null)
   const board=useRef<HTMLDivElement>(null),drag=useRef<Drag|null>(null)
+  const ghostElement=useRef<HTMLDivElement>(null)
+  useEffect(()=>{try{sessionStorage.setItem('mini-plan:villa',JSON.stringify(placed))}catch{/* storage unavailable */}},[placed])
+  function cancel(){
+    const d=drag.current
+    drag.current=null
+    if(d){
+      if(d.frame!==null)cancelAnimationFrame(d.frame)
+      try{if(d.element.hasPointerCapture(d.pointer))d.element.releasePointerCapture(d.pointer)}catch{/* detached */}
+    }
+    setPreview(null);setGhost(null)
+  }
+  function cancelPointer(e:PointerEvent<HTMLElement>){if(drag.current?.pointer===e.pointerId)cancel()}
+  useEffect(()=>{
+    const second=(e:globalThis.PointerEvent)=>{if(drag.current&&e.pointerId!==drag.current.pointer)cancel()}
+    const visibility=()=>{if(document.hidden)cancel()}
+    window.addEventListener('pointerdown',second,true);window.addEventListener('resize',cancel)
+    window.addEventListener('orientationchange',cancel);window.addEventListener('scroll',cancel,true)
+    window.addEventListener('blur',cancel);document.addEventListener('visibilitychange',visibility)
+    return()=>{
+      window.removeEventListener('pointerdown',second,true);window.removeEventListener('resize',cancel)
+      window.removeEventListener('orientationchange',cancel);window.removeEventListener('scroll',cancel,true)
+      window.removeEventListener('blur',cancel);document.removeEventListener('visibilitychange',visibility)
+      if(drag.current?.frame!=null)cancelAnimationFrame(drag.current.frame)
+      drag.current=null
+    }
+  },[])
+  function paintGhost(d:Drag){
+    if(ghostElement.current)ghostElement.current.style.transform=`translate3d(${d.point.x-d.anchor.x}px,${d.point.y-d.anchor.y}px,0)`
+  }
+  useLayoutEffect(()=>{if(drag.current)paintGhost(drag.current)},[ghost])
   const drawings=plan.pieces.map(p=>JSON.stringify([...p.cells].sort((a,b)=>a.y-b.y||a.x-b.x)
     .map(c=>[c.x,c.y,c.edges,c.label])))
   const identical=drawings.some((drawing,i)=>drawings.indexOf(drawing)<i)
-  function cellAt(x:number,y:number):Point|null {
-    const r=board.current?.getBoundingClientRect()
+  function cellAt(x:number,y:number,r=board.current?.getBoundingClientRect()):Point|null {
     if(!r||x<r.left||y<r.top||x>=r.right||y>=r.bottom)return null
     return {x:Math.floor((x-r.left)/r.width*plan.size),y:Math.floor((y-r.top)/r.height*plan.size)}
   }
@@ -84,29 +124,45 @@ export function PlanPuzzle({plan,busy,onSolve,onEdit}:{plan:PlanData;busy:boolea
     if(p)setSelected(p.id)
   }
   function start(e:PointerEvent<HTMLElement>,id:string,offset:Point={x:0,y:0}) {
-    if(busy||e.button!==0)return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current={id,pointer:e.pointerId,start:{x:e.clientX,y:e.clientY},offset,moved:false}
+    if(busy||e.button!==0||!e.isPrimary||drag.current||!board.current)return
+    const r=e.currentTarget.getBoundingClientRect(), point={x:e.clientX,y:e.clientY}
+    drag.current={id,pointer:e.pointerId,start:point,point,offset,moved:false,rect:board.current.getBoundingClientRect(),
+      element:e.currentTarget,touch:e.pointerType==='touch',frame:null,preview:'',shown:false,
+      anchor:{x:(e.clientX-r.left)/r.width*105,y:(e.clientY-r.top)/r.height*90}}
+    try{e.currentTarget.setPointerCapture(e.pointerId)}catch{cancel()}
   }
-  function candidate(e:PointerEvent<HTMLElement>,d:Drag) {
+  function candidate(d:Drag) {
     // Lift the target above a finger during touch dragging.
-    const c=cellAt(e.clientX,e.clientY-(e.pointerType==='touch'?48:0))
+    const c=cellAt(d.point.x,d.point.y-(d.touch?48:0),d.rect)
     return c?{id:d.id,x:c.x-d.offset.x,y:c.y-d.offset.y}:null
+  }
+  function paint(d:Drag){
+    d.frame=null
+    if(drag.current!==d)return
+    if(Math.hypot(d.point.x-d.start.x,d.point.y-d.start.y)>8)d.moved=true
+    if(!d.moved)return
+    const next=candidate(d), key=next?`${next.x},${next.y}`:''
+    if(key!==d.preview){d.preview=key;setPreview(next)}
+    if(!d.shown){d.shown=true;setGhost({id:d.id})}
+    paintGhost(d)
   }
   function move(e:PointerEvent<HTMLElement>) {
     const d=drag.current;if(!d||d.pointer!==e.pointerId)return
-    if(Math.hypot(e.clientX-d.start.x,e.clientY-d.start.y)>8)d.moved=true
-    if(d.moved){setPreview(candidate(e,d));setGhost({id:d.id,x:e.clientX+12,y:e.clientY-64})}
+    d.point={x:e.clientX,y:e.clientY}
+    if(d.frame===null)d.frame=requestAnimationFrame(()=>paint(d))
   }
   function end(e:PointerEvent<HTMLElement>) {
     const d=drag.current;if(!d||d.pointer!==e.pointerId)return
-    drag.current=null;setGhost(null);setPreview(null)
-    if(d.moved){const p=candidate(e,d);if(p)place(p.id,p.x,p.y);return}
+    if(d.frame!==null)cancelAnimationFrame(d.frame)
+    d.point={x:e.clientX,y:e.clientY}
+    d.moved=d.moved||Math.hypot(d.point.x-d.start.x,d.point.y-d.start.y)>8
+    const p=d.moved?candidate(d):null
+    cancel()
+    if(d.moved){if(p)place(p.id,p.x,p.y);return}
     const c=cellAt(e.clientX,e.clientY)
     if(c&&e.currentTarget===board.current){chooseCell(c.x,c.y);return}
     setSelected(d.id)
   }
-  function cancel(){drag.current=null;setPreview(null);setGhost(null)}
   function boardStart(e:PointerEvent<HTMLDivElement>){
     const c=cellAt(e.clientX,e.clientY);if(!c)return
     const p=occupant(c.x,c.y)
@@ -123,7 +179,8 @@ export function PlanPuzzle({plan,busy,onSolve,onEdit}:{plan:PlanData;busy:boolea
     <p className="puzzle-instruction">Фрагменты сохраняют ориентацию. Перетащи их на план или выбери фрагмент и клетку его верхнего левого угла.
       {' '}Совмести стены и двери на стыках. Все помещения должны соединяться проходами.
       {identical&&' Одинаковые по рисунку фрагменты можно менять местами.'}</p>
-    <div className="plan-board" ref={board} onPointerDown={boardStart} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel}
+    <div className="plan-board" ref={board} onPointerDown={boardStart} onPointerMove={move} onPointerUp={end} onPointerCancel={cancelPointer}
+      onLostPointerCapture={cancelPointer}
       style={{gridTemplateColumns:`repeat(${plan.size},1fr)`}} aria-label="Сетка плана">
       {Array.from({length:plan.size**2},(_,i)=><button type="button" className="plan-cell" key={i}
         aria-label={`Клетка ${i%plan.size+1}, ${Math.floor(i/plan.size)+1}`}
@@ -137,11 +194,11 @@ export function PlanPuzzle({plan,busy,onSolve,onEdit}:{plan:PlanData;busy:boolea
       {plan.pieces.filter(p=>!placed.some(v=>v.id===p.id)).map((p,i)=><button type="button" key={p.id}
         className={'plan-tile '+(selected===p.id?'selected':'')} aria-label={`Фрагмент ${p.id.toUpperCase()}`}
         aria-pressed={selected===p.id} onPointerDown={e=>start(e,p.id)} onPointerMove={move} onPointerUp={end}
-        onPointerCancel={cancel} onClick={e=>{if(e.detail===0)setSelected(p.id)}}>
+        onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} onClick={e=>{if(e.detail===0)setSelected(p.id)}}>
         <PieceArt piece={p}/><small>{p.id.toUpperCase()}</small>
       </button>)}
     </div>
-    {ghost&&ghostPiece&&<div className="plan-ghost" style={{left:ghost.x,top:ghost.y}}><PieceArt piece={ghostPiece}/></div>}
+    {ghost&&ghostPiece&&<div className="plan-ghost" ref={ghostElement} style={{left:0,top:0}}><PieceArt piece={ghostPiece}/></div>}
     <p className="plan-status" role="status">Установлено {placed.length} из {plan.pieces.length}</p>
     <div className="plan-controls">
       <button type="button" className="game-plain" disabled={!history.length} onClick={()=>{

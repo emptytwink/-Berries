@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type PointerEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from 'react'
 import type { ChapterPuzzleProps } from '../../chapter-ui'
 
 const slots=['tl','tr','bl','br']
@@ -18,8 +18,34 @@ export function Frame({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
   const [placed,setPlaced]=useState<Record<string,Placement>>({})
   const [selected,setSelected]=useState(''),[rotation,setRotation]=useState<Record<string,number>>(initialRotation)
   const [history,setHistory]=useState<string[]>([]),[message,setMessage]=useState('')
-  const drag=useRef<{id:string;x:number;y:number;moved:boolean}|null>(null)
-  const [ghost,setGhost]=useState<{id:string;x:number;y:number}|null>(null)
+  const drag=useRef<{id:string;pointer:number;element:HTMLButtonElement;x:number;y:number;px:number;py:number;moved:boolean}|null>(null)
+  const ghostElement=useRef<HTMLDivElement>(null), frame=useRef<number|null>(null)
+  const [ghost,setGhost]=useState<string|null>(null)
+  const clear=useCallback((update=true)=>{
+    const d=drag.current
+    drag.current=null
+    if(frame.current!==null)cancelAnimationFrame(frame.current)
+    frame.current=null
+    if(d?.element.hasPointerCapture(d.pointer))d.element.releasePointerCapture(d.pointer)
+    if(update)setGhost(null)
+  },[])
+  useEffect(()=>{
+    const cancel=()=>clear()
+    const visibility=()=>{if(document.hidden)clear()}
+    window.addEventListener('blur',cancel)
+    window.addEventListener('resize',cancel)
+    window.addEventListener('orientationchange',cancel)
+    window.addEventListener('scroll',cancel,true)
+    document.addEventListener('visibilitychange',visibility)
+    return ()=>{
+      window.removeEventListener('blur',cancel)
+      window.removeEventListener('resize',cancel)
+      window.removeEventListener('orientationchange',cancel)
+      window.removeEventListener('scroll',cancel,true)
+      document.removeEventListener('visibilitychange',visibility)
+      clear(false)
+    }
+  },[clear])
   const used=Object.values(placed).map(p=>p.id)
   function place(slot:string,id=selected){
     if(!id||used.includes(id)||placed[slot])return
@@ -28,23 +54,33 @@ export function Frame({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
   }
   function down(e:PointerEvent<HTMLButtonElement>,id:string){
     if(e.button!==0||busy)return
-    e.currentTarget.setPointerCapture(e.pointerId);drag.current={id,x:e.clientX,y:e.clientY,moved:false};setSelected(id)
+    if(drag.current){clear();return}
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current={id,pointer:e.pointerId,element:e.currentTarget,x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,moved:false}
+    setSelected(id)
   }
   function move(e:PointerEvent<HTMLButtonElement>){
-    const d=drag.current;if(!d)return
+    const d=drag.current;if(!d||d.pointer!==e.pointerId)return
     if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>8)d.moved=true
-    if(d.moved)setGhost({id:d.id,x:e.clientX,y:e.clientY})
+    if(!d.moved)return
+    d.px=e.clientX;d.py=e.clientY
+    if(!ghost)setGhost(d.id)
+    if(frame.current===null)frame.current=requestAnimationFrame(()=>{
+      frame.current=null
+      if(drag.current===d&&ghostElement.current)ghostElement.current.style.transform=`translate3d(${d.px-50}px,${d.py-50}px,0)`
+    })
   }
   function up(e:PointerEvent<HTMLButtonElement>){
     const d=drag.current
+    if(!d||d.pointer!==e.pointerId)return
     if(d?.moved){
       const slot=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-ch06-slot]')?.getAttribute('data-ch06-slot')
       if(slot)place(slot,d.id)
     }
-    drag.current=null;setGhost(null)
+    clear()
   }
-  function piece(id:string,angle:number){
-    return <FramePiece id={id} angle={angle} image={image}/>
+  function piece(id:string,angle:number,preview=false){
+    return <FramePiece id={id} angle={angle} image={image} preview={preview}/>
   }
   return <section className="ch06-puzzle">
     <p>Поверни фрагменты и совмести резьбу. Выбери фрагмент и место или перетащи его.</p>
@@ -59,11 +95,11 @@ export function Frame({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
       {[...slots].sort((a,b)=>numbers[a]-numbers[b]).filter(id=>!used.includes(id)).map(id=><button type="button" key={id}
         aria-label={'Фрагмент '+numbers[id]} aria-pressed={selected===id}
         onPointerDown={e=>down(e,id)} onPointerMove={move} onPointerUp={up}
-        onPointerCancel={()=>{drag.current=null;setGhost(null)}} onClick={()=>setSelected(id)}>
-        {piece(id,rotation[id])}<span>Фрагмент {numbers[id]}</span>
+        onPointerCancel={()=>clear()} onLostPointerCapture={()=>clear()} onClick={()=>setSelected(id)}>
+        {piece(id,rotation[id],true)}<span>Фрагмент {numbers[id]}</span>
       </button>)}
     </div>
-    {ghost&&<div className="ch06-drag-ghost" style={{left:ghost.x,top:ghost.y}}>{piece(ghost.id,rotation[ghost.id])}</div>}
+    {ghost&&<div ref={ghostElement} className="ch06-drag-ghost" style={{left:0,top:0}}>{piece(ghost,rotation[ghost],true)}</div>}
     <div className="ch06-switch">
       <button type="button" disabled={!selected||busy} onClick={()=>{setRotation(r=>({...r,[selected]:(r[selected]+90)%360}));onEdit()}}>Повернуть на 90°</button>
       <button type="button" disabled={!history.length||busy} onClick={()=>{
@@ -78,11 +114,16 @@ export function Frame({puzzle,busy,onSolve,onEdit}:ChapterPuzzleProps) {
       Проверить раму</button>
   </section>
 }
-function FramePiece({id,angle,image}:{id:string;angle:number;image:string}) {
+function FramePiece({id,angle,image,preview}:{id:string;angle:number;image:string;preview:boolean}) {
   const uid=useId().replace(/:/g,'')
-  return <svg viewBox={boxes[id]} aria-hidden="true" className="ch06-piece" style={{transform:'rotate('+angle+'deg)'}}>
+  const [x,y,w,h]=boxes[id].split(' ').map(Number)
+  const content=<>
     <defs><clipPath id={uid}><path d={paths[id]}/></clipPath></defs>
     <image href={image} width="200" height="140" preserveAspectRatio="none" clipPath={'url(#'+uid+')'}/>
     <path d={paths[id]} fill="none" stroke="#d8aa62" strokeWidth="1.5"/>
+  </>
+  return <svg viewBox={preview?'0 0 120 120':boxes[id]} aria-hidden="true" className="ch06-piece"
+    style={preview?undefined:{transform:'rotate('+angle+'deg)'}}>
+    {preview?<g transform={`translate(60 60) rotate(${angle}) scale(${116/Math.max(w,h)}) translate(${-x-w/2} ${-y-h/2})`}>{content}</g>:content}
   </svg>
 }
