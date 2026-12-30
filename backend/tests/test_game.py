@@ -81,19 +81,11 @@ def test_full_chapter_rewards_timer_and_restore(seed,monkeypatch):
     assert p.ok("hint","lock")["message"]
     p.ok("solve","lock",answer="247")
     p.solve("cipher","VILLA")
-    assert p.game["ends_at"]-p.game["server_now"]>14390
+    assert p.game["ready"] and p.game["ends_at"]<=p.game["server_now"]
     assert p.game["stars"]==[0] and p.game["earned"]==20
-    assert p.action("depart").status_code==400
     end=p.game["ends_at"]
     restored=Player(c)
     assert restored.game["ends_at"]==end and restored.game["scene"]["id"]=="room"
-    assert restored.action("interact","secret").status_code==403
-    from app import game_engine
-    from types import SimpleNamespace
-    import time
-    future=time.time()+901
-    monkeypatch.setattr(game_engine,"time",SimpleNamespace(time=lambda:future))
-    restored=Player(c)
     restored.click("secret")
     receipt=next(o for o in restored.game["scene"]["objects"] if o["id"]=="secret")
     assert "Сначала прибыл издатель" in receipt["detail_text"]
@@ -227,8 +219,8 @@ def test_focus_travel_photo_and_story_wait(seed):
     assert any(n["id"]=="photo" for n in p.game["notes"])
     assert p.action("interact","train-exit").status_code==403
     through_hotel(p)
-    assert any(w["id"]=="receipt" for w in p.game["waits"])
-    assert p.action("interact","secret").status_code==403
+    assert not p.game["waits"]
+    p.click("secret")
     other=Player(c)
     p.click("room-desk")
     assert other.action("close_focus").status_code==409
@@ -236,6 +228,10 @@ def test_focus_travel_photo_and_story_wait(seed):
 
 def test_sandbox_wait_can_advance_without_rewards(seed):
     c=client_for(3);p=Player(c,True)
+    response=c.get("/api/v1/admin/game/belmor")
+    chapter=response.json()
+    next(w for w in chapter["waits"] if w["id"]=="receipt")["seconds"]=901
+    assert c.put("/api/v1/admin/game/belmor",json=chapter,headers={"If-Match":response.headers["etag"]}).status_code==200
     through_hotel(p)
     r=c.post("/api/v1/admin/game/belmor/test",json={
         "kind":"advance_wait","target":"receipt","version":p.game["version"]})
@@ -244,6 +240,21 @@ def test_sandbox_wait_can_advance_without_rewards(seed):
     assert not p.game["waits"]
     p.click("secret")
     assert c.get("/api/v1/me").json()["balance"]==0
+
+def test_legacy_first_chapter_default_delays_are_removed():
+    from app.game_content import CONTENT, upgrade_exploration
+    old=CONTENT.model_copy(deep=True)
+    old.wait_seconds=14400
+    next(w for w in old.waits if w.id=="receipt").seconds=900
+    updated=upgrade_exploration(old)
+    assert updated.wait_seconds==0
+    assert next(w for w in updated.waits if w.id=="receipt").seconds==0
+    assert old.wait_seconds==14400
+    old.wait_seconds=120
+    next(w for w in old.waits if w.id=="receipt").seconds=60
+    custom=upgrade_exploration(old)
+    assert custom.wait_seconds==120
+    assert next(w for w in custom.waits if w.id=="receipt").seconds==60
 
 def test_legacy_edited_chapter_upgrade_preserves_content():
     from app.game_content import upgrade_exploration
@@ -292,7 +303,7 @@ def test_guided_world_route_and_optional_discovery(seed):
     p.click("hotel-counter");p.solve("envelopes","Зелёный")
     p.click("hotel-stairs");p.click("room-desk");p.click("roomletter")
     p.solve("lock","247");p.solve("cipher","VILLA")
-    assert p.game["stars"]==[0] and p.game["guide"]["waiting"]
+    assert p.game["stars"]==[0] and p.game["ready"] and not p.game["guide"]["waiting"]
     p.ok("dismiss_tip","inventory")
     assert "inventory" in Player(p.client).game["learned"]
 

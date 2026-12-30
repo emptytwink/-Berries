@@ -189,6 +189,7 @@ export default function Game({sandbox,onExit,onWallet}:{sandbox:boolean;onExit:(
   }
   const item=game.items.find(i=>i.id===selected)
   const goal=game.departed&&ui?.departedGoal?ui.departedGoal
+    :game.chapter.slug==='belmor'&&game.guide?.optional?game.guide.goal
     :ready?(ui?.readyGoal||'Глава завершена.')
     :game.guide?.goal||(game.ends_at?(ui?.waitingGoal||'Можно продолжить осмотр.')
       :'Продолжи расследование в доступных локациях.')

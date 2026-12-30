@@ -19,12 +19,12 @@ class Villa(Player):
         return r
 
 def unlock(client,monkeypatch):
-    from app import game_routes
     p=Player(client)
     through_hotel(p)
-    p.click("roomletter");p.solve("lock","247");p.solve("cipher","VILLA")
+    p.click("roomletter");p.solve("lock","247")
     assert client.get("/api/v1/game/villa").status_code==403
-    monkeypatch.setattr(game_routes,"time",SimpleNamespace(time=lambda:p.game["ends_at"]+1))
+    p.solve("cipher","VILLA")
+    assert client.get("/api/v1/game/villa").status_code==200
 
 def reach_hall(v):
     assert v.action("scene","villa-gallery").status_code==403

@@ -81,14 +81,12 @@ for(const size of [{width:390,height:844},{width:834,height:1194}]) {
       await tap([.73,.43]);await dialog.getByLabel('Код',{exact:true}).fill('247');await click('Открыть замок')
       await tap([.51,.62]);await dialog.getByLabel('Сдвиг кольца').fill('3');await click('Прочитать записку')
       await click('Убрать в блокнот')
-      await menuItem(page,'Тестовый режим');await dialog.getByRole('button',{name:/Ускорить · Лоран/}).click()
       await tap([.13,.69]);await click('Осмотреть');await click('Убрать квитанцию');await dismissTips(page)
       await tap([.62,.23])
       for(const [i,t] of ['Прибыл издатель','Прибыла актриса','Лоран получил письмо','Передан ключ'].entries()){
         await click(t);await click('Место '+(i+1))
       }
       await click('Проверить сборку')
-      await menuItem(page,'Тестовый режим');await click('Ускорить ожидание')
       await expect(page.getByRole('button',{name:'Отправиться на виллу'})).toBeVisible()
       await page.getByRole('button',{name:'Отправиться на виллу'}).click()
       await expect(page.locator('.scene-viewer')).toHaveAttribute('aria-label','Сцена: Вход на виллу')

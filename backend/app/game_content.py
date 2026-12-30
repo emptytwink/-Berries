@@ -176,6 +176,7 @@ ASSEMBLE_PARTS = [
 
 CONTENT = Chapter.model_validate(dict(
     id="belmor-1",story="Убийство на Ривьере",title="Прибытие в Бельмор",
+    wait_seconds=0,
     description="1932 год. На Французской Ривьере тебя ждёт закрытый ужин у коллекционера Артура Верне. В дороге чужой конверт меняет планы.",
     items={
         "ticket":{"name":"Билет","description":"Вагон 2, место 4. Поезд прибывает в Бельмор."},
@@ -324,7 +325,7 @@ def configure_exploration(ch):
         answer=["1","2","3","4"],image="/game-train.webp",image_rect=(.20,.10,.22,.28),
         hints=["Найди верхний край бухты.","Море находится под горами.","Размести части по строкам слева направо."]))
     ch.notes["receipt-ready"]="Лоран нашёл копию квитанции. Она ждёт в кармане чемодана в номере."
-    ch.waits.append(StoryWait(id="receipt",title="Лоран ищет квитанцию",starts=["p:envelopes"],seconds=900,
+    ch.waits.append(StoryWait(id="receipt",title="Лоран ищет квитанцию",starts=["p:envelopes"],seconds=0,
         grants=["n:receipt-ready"]))
     next(o for o in scenes["room"].objects if o.id=="secret").requires=["w:receipt"]
     ch.exploration_version=1
@@ -439,6 +440,13 @@ def _upgrade_exploration_v1(ch):
 
 def upgrade_exploration(ch):
     if ch.id!=CONTENT.id: return ch
+    # Remove the original default delays from saved editions as well.
+    receipt=next((w for w in ch.waits if w.id=="receipt" and w.seconds==900
+                  and w.starts==["p:envelopes"] and w.title=="Лоран ищет квитанцию"),None)
+    if ch.wait_seconds==14400 or receipt:
+        ch=ch.model_copy(deep=True)
+        if ch.wait_seconds==14400: ch.wait_seconds=0
+        if receipt: next(w for w in ch.waits if w.id=="receipt").seconds=0
     # Upgrade only the unchanged default puzzle in saved editions. Custom
     # puzzles and all player progress remain intact.
     replacements={p.id:p for p in (LEGACY_SCHEDULE,LEGACY_LEDGER,LEGACY_ENVELOPES)}
